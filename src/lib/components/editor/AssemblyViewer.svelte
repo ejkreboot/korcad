@@ -32,7 +32,7 @@
 	] as const;
 	const EMPTY: Assembly = {
 		groups: [],
-		extent: { w: 1, d: 1, h: 1 },
+		extent: { x: 0, y: 0, z: 0, w: 1, d: 1, h: 1 },
 		dragPlaneZ: 0,
 		finish: 'white'
 	};
@@ -44,7 +44,16 @@
 	 * decided in framework-free code; this component only owns the renderer's
 	 * lifecycle and the pointer gestures.
 	 */
-	const assembly = $derived(editor.workspace.assembly?.(editor.design, editor.selection) ?? EMPTY);
+	const assembly = $derived(
+		editor.workspace.assembly?.(editor.design, editor.selection, {
+			enclosureOpen: tools.enclosureOpen
+		}) ?? EMPTY
+	);
+	const enclosed = $derived(assembly.enclosureFinish !== undefined);
+	/** What the camera is framed on, beyond the work itself: a change here frames it again. */
+	const framing = $derived(
+		enclosed ? `${assembly.extent.w} ${assembly.extent.d} ${assembly.extent.h}` : ''
+	);
 
 	type Runtime = {
 		readonly THREE: typeof ThreeModule;
@@ -65,6 +74,7 @@
 	let runtime: Runtime | null = null;
 	let built: BuiltScene | null = null;
 	let needsFit = true;
+	let framed = '';
 	let drag = $state<{
 		pointerId: number;
 		group: ThreeModule.Object3D;
@@ -106,13 +116,15 @@
 	function fitCamera(): void {
 		if (!runtime) return;
 		const { camera, controls } = runtime;
+		const { extent } = assembly;
 		const width = Math.max(assembly.extent.w, 1);
 		const depth = Math.max(assembly.extent.d, 1);
 		const height = Math.max(assembly.extent.h, 1);
 		const radius = Math.hypot(width, depth, height) / 2;
 
-		const targetZ = assembly.extent.h * 0.28;
-		controls.target.set(width / 2, depth / 2, targetZ);
+		// Low work reads best looking slightly down on it; an open lid needs the middle.
+		const targetZ = extent.z + extent.h * (enclosed ? 0.5 : 0.28);
+		controls.target.set(extent.x + width / 2, extent.y + depth / 2, targetZ);
 
 		const verticalFov = (camera.fov * Math.PI) / 180;
 		const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * Math.max(camera.aspect, 0.1));
@@ -137,6 +149,7 @@
 		built = buildScene(assembly, runtime.paperTexture);
 		runtime.scene.add(built.root);
 		applyFadeOpacity(built.fadingObjects, tools.fadeOpacity);
+		applyFadeOpacity(built.enclosureObjects, tools.enclosureOpacity);
 		resize();
 		if (needsFit) fitCamera();
 		render();
@@ -336,13 +349,16 @@
 		const next = assembly;
 		if (!ready || drag) return;
 		void next;
+		if (framing !== framed) needsFit = true;
+		framed = framing;
 		rebuild();
 	});
 
 	$effect(() => {
-		const opacity = tools.fadeOpacity;
+		const { fadeOpacity, enclosureOpacity } = tools;
 		if (!ready || !built) return;
-		applyFadeOpacity(built.fadingObjects, opacity);
+		applyFadeOpacity(built.fadingObjects, fadeOpacity);
+		applyFadeOpacity(built.enclosureObjects, enclosureOpacity);
 		render();
 	});
 </script>
@@ -364,6 +380,27 @@
 				{/each}
 			</select>
 		</label>
+		{#if enclosed}
+			<label>
+				{ui?.enclosureLabel ?? 'Enclosure'}
+				<select
+					value={tools.enclosureOpacity}
+					onchange={(event) => tools.setEnclosureOpacity(Number(event.currentTarget.value))}
+				>
+					{#each FADE_OPACITIES as option (option.value)}
+						<option value={option.value}>{option.label}</option>
+					{/each}
+				</select>
+			</label>
+			<button
+				class="button"
+				class:active={tools.enclosureOpen}
+				aria-pressed={tools.enclosureOpen}
+				onclick={() => tools.setEnclosureOpen(!tools.enclosureOpen)}
+			>
+				{ui?.lidLabel ?? 'Open'}
+			</button>
+		{/if}
 		<button class="button" onclick={fitCamera} disabled={!ready}>Fit view</button>
 	</div>
 

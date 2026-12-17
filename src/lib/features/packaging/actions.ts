@@ -7,7 +7,8 @@ import type { DocumentHost } from '../workspaces.js';
 
 export type { DocumentHost };
 import { constrainSupportFlat, placeSupport } from './placement.js';
-import type { PackagingData, Pocket, RegionRef, Support } from './types.js';
+import type { Enclosure, PackagingData, Pocket, RegionRef, Support } from './types.js';
+import { sizeDeckToEnclosure } from './enclosure.js';
 import { hostFor, pocketSheetId, sameRegion } from './regions.js';
 import { cutoutPoints, openingOutline } from './geometry.js';
 import { packagingSheetView, packagingView, withPackaging, type PackagingView } from './view.js';
@@ -19,7 +20,7 @@ import { packagingSheetView, packagingView, withPackaging, type PackagingView } 
  */
 
 /** The selection kinds packaging gives its entities. */
-export type PackagingSelectionKind = 'pocket' | 'pocket-group' | 'support';
+export type PackagingSelectionKind = 'pocket' | 'pocket-group' | 'support' | 'enclosure';
 
 // Group membership is fixed when an opening is made.
 const mapPockets = (design: DesignState, id: string, values: Partial<Pocket>) =>
@@ -372,6 +373,16 @@ export function packagingActions(host: DocumentHost) {
 
 		setPackaging<K extends keyof PackagingData>(key: K, value: PackagingData[K]) {
 			host.update((design) => setPackagingValues(design, { [key]: value }));
+		},
+		get enclosureSelected() {
+			return selectedId(host, 'enclosure') !== null;
+		},
+		/** Changes the box the insert goes in, or takes it away with `null`. */
+		setEnclosure(enclosure: Enclosure | null) {
+			host.update((design) => setPackagingValues(design, { enclosure }));
+		},
+		sizeDeckToEnclosure() {
+			host.update(sizeDeckToEnclosure);
 		},
 		/** Selects an opening, or the group it was imported with. */
 		selectPocket(id: string | null) {

@@ -7,6 +7,12 @@ const noSides = (): SideFlags => ({ top: false, right: false, bottom: false, lef
 export const DEFAULT_DECK_SHEET_ID = 'deck';
 
 /**
+ * Room left on each side of an insert in its box. Boxes are made to ±1/8 in, so
+ * one at the small end of that still leaves half of this.
+ */
+export const DEFAULT_CLEARANCE = 3.175;
+
+/**
  * Packaging defaults. These values are part of the manufactured result; do not
  * "clean them up" without updated fixtures.
  */
@@ -35,7 +41,8 @@ export function createDefaultPackaging(deckSheetId: string = DEFAULT_DECK_SHEET_
 		foldDirections: {},
 		pockets: [],
 		pocketGroups: [],
-		supports: []
+		supports: [],
+		enclosure: null
 	};
 }
 

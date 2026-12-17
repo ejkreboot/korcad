@@ -62,6 +62,7 @@ src/lib/
     geometry/    primitives, outline (shapes, holding-tab splitting), contour (distance, containment)
     design/      types, workspace (WorkspaceDataMap), machine (SheetView), profiles, defaults,
                  normalize, validation (tool settings), diagnostics (message and target),
+                 dimensions (plan measurements and reference outlines),
                  material (preset files)
     cam/         stages, compensation, routing, tabs (router bridges), gcode, simulation,
                  surface (the table's surface map)
@@ -77,6 +78,8 @@ src/lib/
     document.ts    createDefaultDesign, normalizeState, parseDesign
     packaging/     types, view, actions, geometry/perimeter/supports, folds, levels, mounting,
                    anchoring, placement, paths (CAM intent), assembly, validation, gcode,
+                 enclosure (fit, plan dimensions, sizing the deck), box-catalog (Uline's
+                 sizes), enclosure-assembly (the insert in its box),
                    import (SVG outlines to deck openings)
     flat-parts/    types, view, actions, geometry, validation, manipulation, presets,
                    import (SVG outlines to parts and holes by nesting depth)
@@ -181,6 +184,17 @@ type DesignState = {
   (`LinkedFile`: name, handle, what was saved) outside the document and undo, and is unsaved
   when the current values differ from it; the page stores links under `MATERIAL_FILE_KEY` and
   `SURFACE_FILE_KEY`, without the handle.
+- **Enclosing box.** `PackagingData.enclosure` is the bought box the insert goes in, or `null`,
+  measured by its inside and saved with its dimensions even when it came from the catalog. It is
+  never cut. Fit is judged against the bounds of the folded insert (`assemblyBounds` over
+  `buildAssembly`), so anything the 3D model shows counts. An insert bigger than the box is a
+  diagnostic; one short of its clearance is only said in the panel. The box is a selection kind
+  (`enclosure`), which is how its diagnostic opens its panel. `BOX_CATALOG` holds rows as the
+  supplier's page writes them, with the date read; change them only against that page, and never
+  fill in what it does not say. An `AssemblyGroup` marked `enclosure` fades by its own control.
+- **Plan annotations.** `Workspace.annotations` returns `Dimension`s and reference `Guide`s, which
+  the canvas draws and `designSvg` puts in a group of their own. They are not geometry, so no
+  program contains them.
 - A support's height is relational: it names an anchor (`box-floor`, `deck-top`,
   `deck-underside`, or `support-top`) plus an offset, and its height is `fixed` or `span`.
   `resolveSupportHeights` runs in packaging's `reconcile` on every mutation and on import. A drop

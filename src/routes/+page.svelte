@@ -170,7 +170,10 @@
 
 	function exportSvg(): void {
 		const labels = editor.workspace.labels(editor.design, editor.design.activeSheetId);
-		download(`${baseName}.svg`, designSvg(editor.geometry, labels), 'image/svg+xml');
+		const annotations = tools.dimensionsShown
+			? editor.workspace.annotations?.(editor.design, editor.design.activeSheetId)
+			: undefined;
+		download(`${baseName}.svg`, designSvg(editor.geometry, labels, annotations), 'image/svg+xml');
 		notice = 'Design SVG exported.';
 	}
 
@@ -335,6 +338,15 @@
 				<span><i class="swatch tab"></i>Holding tab</span>
 			</div>
 			<div class="foot-right">
+				{#if tools.viewMode === 'flat' && editor.workspace.annotations}
+					<button
+						class="button"
+						class:active={tools.dimensionsShown}
+						aria-pressed={tools.dimensionsShown}
+						title="Show measurements on the plan and in exported SVG"
+						onclick={() => tools.setDimensionsShown(!tools.dimensionsShown)}>Dimensions</button
+					>
+				{/if}
 				{#if tools.viewMode === 'flat'}
 					<div class="zoom" role="group" aria-label="Zoom">
 						<button

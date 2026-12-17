@@ -1,0 +1,154 @@
+import {
+	assemblyBounds,
+	point3,
+	sheetShape,
+	type Assembly,
+	type AssemblyGroup,
+	type AssemblyPart,
+	type PartShape,
+	type Point3
+} from '$lib/core/assembly/model.js';
+import type { DesignState, Side } from '$lib/core/design/types.js';
+import { buildAssembly } from './assembly.js';
+import { enclosureInside, fitInsert, type EnclosureFit } from './enclosure.js';
+import type { Enclosure } from './types.js';
+
+/** The box around the insert, in the 3D preview. */
+
+/**
+ * How thick the box's board is drawn. Suppliers list inside dimensions and not
+ * the board, so this is only for looks: nothing is measured from it.
+ */
+const BOX_WALL = 3;
+/** How far a mailer's lid swings back from closed, and a carton's flaps, in degrees. */
+const LID_OPEN = 108;
+const FLAP_OPEN = 205;
+
+const part = (shape: PartShape): AssemblyPart => ({
+	...shape,
+	material: 'enclosure',
+	fades: false
+});
+
+const along = (from: Point3, direction: Point3, distance: number): Point3 =>
+	point3(
+		from.x + direction.x * distance,
+		from.y + direction.y * distance,
+		from.z + direction.z * distance
+	);
+
+/**
+ * The direction a panel hinged on the top edge of `side` points, turned
+ * `degrees` up and back from lying flat across the box.
+ */
+function swing(side: Side, degrees: number): Point3 {
+	const inward = {
+		bottom: { x: 0, y: 1 },
+		top: { x: 0, y: -1 },
+		left: { x: 1, y: 0 },
+		right: { x: -1, y: 0 }
+	}[side];
+	const angle = (degrees * Math.PI) / 180;
+	return point3(inward.x * Math.cos(angle), inward.y * Math.cos(angle), Math.sin(angle));
+}
+
+/**
+ * The box's parts in its own frame: the inside's lower corner at (0, 0) in plan,
+ * and `floor` the height of its inside floor.
+ *
+ * A mailer's lid is hinged along the box's length, and a carton's four flaps
+ * are half its width deep, so that the outer pair meet in the middle.
+ */
+export function enclosureParts(box: Enclosure, floor: number, open: boolean): AssemblyPart[] {
+	const inside = enclosureInside(box);
+	const t = BOX_WALL;
+	const top = floor + inside.z;
+	const block = (x: number, y: number, z: number, w: number, d: number, h: number) =>
+		part({ form: 'box', x, y, z, w, d, h });
+	const parts = [
+		block(-t, -t, floor - t, inside.x + t * 2, inside.y + t * 2, t),
+		block(-t, -t, floor, inside.x + t * 2, t, inside.z),
+		block(-t, inside.y, floor, inside.x + t * 2, t, inside.z),
+		block(-t, 0, floor, t, inside.y, inside.z),
+		block(inside.x, 0, floor, t, inside.y, inside.z)
+	];
+
+	/** The top edge of each wall, along the middle of its board. */
+	const edges = (z: number): Readonly<Record<Side, readonly [Point3, Point3]>> => ({
+		bottom: [point3(0, -t / 2, z), point3(inside.x, -t / 2, z)],
+		top: [point3(0, inside.y + t / 2, z), point3(inside.x, inside.y + t / 2, z)],
+		left: [point3(-t / 2, 0, z), point3(-t / 2, inside.y, z)],
+		right: [point3(inside.x + t / 2, 0, z), point3(inside.x + t / 2, inside.y, z)]
+	});
+	/** Adds a panel `length` deep from the edge `a`–`b`, and returns its far edge. */
+	const panel = (
+		[a, b]: readonly [Point3, Point3],
+		direction: Point3,
+		length: number
+	): readonly [Point3, Point3] => {
+		const far = [along(a, direction, length), along(b, direction, length)] as const;
+		const shape = sheetShape([a, b, far[1], far[0]], [], t);
+		if (shape) parts.push(part(shape));
+		return far;
+	};
+
+	if (box.style === 'mailer') {
+		// Hinged on the side away from where the camera starts, so an open lid hides nothing.
+		const hinge: Side = box.lengthAxis === 'x' ? 'top' : 'right';
+		const degrees = open ? LID_OPEN : 0;
+		const front = panel(edges(top + t / 2)[hinge], swing(hinge, degrees), box.width + t / 2);
+		// The tuck flap hangs inside the front wall, and follows the lid up half relaxed.
+		panel(front, swing(hinge, open ? degrees - 45 : -90), Math.min(box.height, box.width / 2));
+		return parts;
+	}
+
+	const major: readonly Side[] = box.lengthAxis === 'x' ? ['bottom', 'top'] : ['left', 'right'];
+	const minor: readonly Side[] = box.lengthAxis === 'x' ? ['left', 'right'] : ['bottom', 'top'];
+	const degrees = open ? FLAP_OPEN : 0;
+	// The minor flaps fold first, so the major pair closes over them.
+	for (const side of minor) panel(edges(top + t / 2)[side], swing(side, degrees), box.width / 2);
+	for (const side of major) {
+		const lift = open ? t / 2 : t * 1.5;
+		panel(edges(top + lift)[side], swing(side, degrees), box.width / 2);
+	}
+	return parts;
+}
+
+function enclosureGroup(box: Enclosure, fit: EnclosureFit, open: boolean): AssemblyGroup {
+	return {
+		id: 'enclosure',
+		draggableId: null,
+		origin: { x: fit.corner.x, y: fit.corner.y },
+		selected: false,
+		enclosure: true,
+		parts: enclosureParts(box, fit.corner.z, open)
+	};
+}
+
+/** The folded insert, inside its box when it has one. */
+export function buildBoxedAssembly(
+	design: DesignState,
+	selectedSupportId: string | null,
+	open: boolean
+): Assembly {
+	const insert = buildAssembly(design, selectedSupportId);
+	const box = design.workspaces.packaging?.enclosure;
+	const bounds = box ? assemblyBounds(insert.groups) : null;
+	// A box with no inside is reported by validation, and has nothing to draw.
+	if (!box || !bounds || !(Math.min(box.length, box.width, box.height) > 0)) return insert;
+	const groups = [...insert.groups, enclosureGroup(box, fitInsert(bounds, box), open)];
+	const { min, max } = assemblyBounds(groups) ?? bounds;
+	return {
+		...insert,
+		groups,
+		extent: {
+			x: min.x,
+			y: min.y,
+			z: min.z,
+			w: max.x - min.x,
+			d: max.y - min.y,
+			h: max.z - min.z
+		},
+		enclosureFinish: box.color
+	};
+}

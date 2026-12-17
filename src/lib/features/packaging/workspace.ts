@@ -9,9 +9,11 @@ import {
 	removePocketGroup,
 	removeSupport,
 	rotatePocket,
-	rotatePocketGroup
+	rotatePocketGroup,
+	setPackagingValues
 } from './actions.js';
-import { buildAssembly } from './assembly.js';
+import { buildBoxedAssembly } from './enclosure-assembly.js';
+import { enclosurePlanBounds, packagingAnnotations } from './enclosure.js';
 import { createDefaultPackaging } from './defaults.js';
 import { packagingHeaderNotes } from './gcode.js';
 import { resolveSupportHeights } from './levels.js';
@@ -75,6 +77,7 @@ function selectionExists(design: DesignState, selection: Selection): boolean {
 	if (!data) return false;
 	if (selection.kind === 'pocket') return data.pockets.some((pocket) => pocket.id === selection.id);
 	if (selection.kind === 'pocket-group') return pocketGroupBox(design, selection.id) !== null;
+	if (selection.kind === 'enclosure') return data.enclosure !== null;
 	if (selection.kind === 'support') {
 		return data.supports.some((support) => support.id === selection.id);
 	}
@@ -99,6 +102,7 @@ function removeSelection(design: DesignState, selection: Selection): DesignState
 	if (selection.kind === 'pocket-group') return removePocketGroup(design, selection.id);
 	if (selection.kind === 'pocket') return removePocket(design, selection.id);
 	if (selection.kind === 'support') return removeSupport(design, selection.id);
+	if (selection.kind === 'enclosure') return setPackagingValues(design, { enclosure: null });
 	return design;
 }
 
@@ -108,6 +112,9 @@ function removeSelection(design: DesignState, selection: Selection): DesignState
  */
 function selectionBounds(design: DesignState, selection: Selection, sheetId: string) {
 	const view = packagingSheetView(design, sheetId);
+	if (selection.kind === 'enclosure') {
+		return sheetId === view.deckSheetId ? enclosurePlanBounds(design) : null;
+	}
 	if (selection.kind === 'pocket-group') {
 		const member = view.pockets.find((pocket) => pocket.groupId === selection.id);
 		const box =
@@ -183,12 +190,13 @@ export const PACKAGING_WORKSPACE: Workspace<'packaging'> = {
 	reconcile: resolveSupportHeights,
 	geometry: allGeometry,
 	validate,
-	assembly: (design, selection) =>
-		buildAssembly(design, selection?.kind === 'support' ? selection.id : null),
+	assembly: (design, selection, { enclosureOpen }) =>
+		buildBoxedAssembly(design, selection?.kind === 'support' ? selection.id : null, enclosureOpen),
 	gcodeOptions: (design, sheetId) => ({
 		headerNotes: packagingHeaderNotes(packagingSheetView(design, sheetId))
 	}),
 	labels,
+	annotations: packagingAnnotations,
 	selectionExists,
 	canRotate,
 	rotateSelection,

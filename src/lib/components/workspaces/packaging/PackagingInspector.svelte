@@ -14,6 +14,7 @@
 	import { regionOf } from '$lib/features/packaging/regions.js';
 	import { packagingActions } from '$lib/features/packaging/actions.js';
 	import type { EditorState } from '$lib/editor/state.svelte.js';
+	import EnclosurePanel from './EnclosurePanel.svelte';
 
 	/**
 	 * Packaging's selection panels: the selected opening or support, or the deck
@@ -151,6 +152,8 @@
 					? 'Locking riser box'
 					: 'Glued riser box';
 </script>
+
+<EnclosurePanel {editor} />
 
 {#if pocketGroup}
 	<section class="panel">

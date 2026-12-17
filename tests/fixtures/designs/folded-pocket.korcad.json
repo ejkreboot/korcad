@@ -113,7 +113,8 @@
           }
         ],
         "pocketGroups": [],
-        "supports": []
+        "supports": [],
+        "enclosure": null
       }
     }
   }

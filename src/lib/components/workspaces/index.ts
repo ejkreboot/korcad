@@ -80,6 +80,9 @@ export type AssemblyUi = {
 	readonly canvasLabel: string;
 	/** Label of the control that fades the enclosing piece. */
 	readonly fadeLabel: string;
+	/** Labels of the controls that fade an enclosure and stand it open, shown while there is one. */
+	readonly enclosureLabel?: string;
+	readonly lidLabel?: string;
 	controller(editor: EditorState, tools: ToolState): AssemblyController;
 };
 

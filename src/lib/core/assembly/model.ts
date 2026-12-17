@@ -21,9 +21,9 @@ export const point3 = (x: number, y: number, z: number): Point3 => ({ x, y, z })
 /**
  * Which surface a part represents, for the viewer's choice of board shade: the
  * main `plate`, a standing or folded `wall`, a `recess` let into the plate,
- * and a movable `part`.
+ * a movable `part`, and the `enclosure` it all goes in.
  */
-export type AssemblyMaterial = 'plate' | 'wall' | 'recess' | 'part';
+export type AssemblyMaterial = 'plate' | 'wall' | 'recess' | 'part' | 'enclosure';
 
 /** A rectangular block, such as a wall segment or a standing panel. */
 export type BoxPart = {
@@ -130,20 +130,34 @@ export type AssemblyGroup = {
 	readonly draggableId: string | null;
 	readonly origin: Point;
 	readonly selected: boolean;
+	/**
+	 * Whether this group is a container around the work rather than part of it.
+	 * The viewer fades it by a control of its own.
+	 */
+	readonly enclosure?: boolean;
 	readonly parts: readonly AssemblyPart[];
 };
 
 export type Assembly = {
 	readonly groups: readonly AssemblyGroup[];
 	/**
-	 * The fixed piece's footprint from the origin, and its height: what the
-	 * camera frames and the ground plane is sized to.
+	 * A box from its lower corner: what the camera frames, and what the ground
+	 * plane lies under. The fixed piece's, or its enclosure's when it has one.
 	 */
-	readonly extent: { readonly w: number; readonly d: number; readonly h: number };
+	readonly extent: {
+		readonly x: number;
+		readonly y: number;
+		readonly z: number;
+		readonly w: number;
+		readonly d: number;
+		readonly h: number;
+	};
 	/** Z of the plane a dragged group slides across. */
 	readonly dragPlaneZ: number;
 	/** Board colour hint so the viewer does not need to read design settings. */
 	readonly finish: 'kraft' | 'white' | 'printed';
+	/** The enclosure's board, when there is one. */
+	readonly enclosureFinish?: 'kraft' | 'white';
 };
 
 /**
@@ -218,4 +232,77 @@ export function sheetShape(
 		frame: { origin, u, v },
 		thickness
 	};
+}
+
+export type Bounds3 = { readonly min: Point3; readonly max: Point3 };
+
+/** Corners enough to bound a part, thickness included, in its group's frame. */
+function partCorners(part: AssemblyPart): Point3[] {
+	switch (part.form) {
+		case 'box':
+			return [
+				point3(part.x, part.y, part.z),
+				point3(part.x + part.w, part.y + part.d, part.z + part.h)
+			];
+		case 'plate':
+			return part.outline.flatMap((p) => [
+				point3(p.x, p.y, part.z),
+				point3(p.x, p.y, part.z + part.thickness)
+			]);
+		case 'wall': {
+			const inward = (p: Point, z: number) => [
+				point3(p.x, p.y, z),
+				point3(p.x + part.inward.x * part.thickness, p.y + part.inward.y * part.thickness, z)
+			];
+			return [
+				...inward(part.topA, part.topZ),
+				...inward(part.topB, part.topZ),
+				...inward(part.bottomA, part.bottomZ),
+				...inward(part.bottomB, part.bottomZ)
+			];
+		}
+		case 'panel': {
+			const [a, b, c] = part.vertices;
+			const normal = a && b && c && normalized(crossed(minus(b, a), minus(c, a)));
+			return normal ? thickened(part.vertices, normal, part.thickness) : [];
+		}
+		case 'sheet': {
+			const { origin, u, v } = part.frame;
+			const face = part.outline.map((p) =>
+				point3(
+					origin.x + u.x * p.x + v.x * p.y,
+					origin.y + u.y * p.x + v.y * p.y,
+					origin.z + u.z * p.x + v.z * p.y
+				)
+			);
+			return thickened(face, crossed(u, v), part.thickness);
+		}
+		// A placement pad is drawn over the work; it is not board.
+		case 'footprint':
+			return [];
+	}
+}
+
+/** Both faces of a board `thickness` thick, centred on the plane of `face`. */
+const thickened = (face: readonly Point3[], normal: Point3, thickness: number): Point3[] =>
+	face.flatMap((p) =>
+		[-thickness / 2, thickness / 2].map((by) =>
+			point3(p.x + normal.x * by, p.y + normal.y * by, p.z + normal.z * by)
+		)
+	);
+
+/** The bounds of everything the groups are made of, or `null` when that is nothing. */
+export function assemblyBounds(groups: readonly AssemblyGroup[]): Bounds3 | null {
+	const min = { x: Infinity, y: Infinity, z: Infinity };
+	const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+	for (const { origin, parts } of groups) {
+		for (const corner of parts.flatMap(partCorners)) {
+			const p = point3(corner.x + origin.x, corner.y + origin.y, corner.z);
+			for (const axis of ['x', 'y', 'z'] as const) {
+				min[axis] = Math.min(min[axis], p[axis]);
+				max[axis] = Math.max(max[axis], p[axis]);
+			}
+		}
+	}
+	return Number.isFinite(min.x) ? { min, max } : null;
 }

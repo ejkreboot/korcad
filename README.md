@@ -64,6 +64,10 @@ UPDATE_GOLDEN=1 npm run test:unit
 - Folded Packaging: fold allowance and bend deduction; pocket, perimeter (plain,
   folded, joist), tray, riser, and platform geometry; supports anchored to real
   surfaces; a Three.js assembly preview
+- an enclosing box for the insert, from a catalog of 153 Uline literature mailers or a
+  size of your own: fit checks, the smallest boxes that fit, a deck sized to the box,
+  and the box in 3D with its lid open or closed
+- plan dimensions for the deck and box, on the canvas and in exported SVG
 - Flat Parts: parts, holes, and slots on independent sheets, with holding tabs;
   SVG import that turns closed outlines into parts and holes by how they nest
 - manufacturability validation, including every tool a sheet uses, as a list of
@@ -93,6 +97,23 @@ UPDATE_GOLDEN=1 npm run test:unit
 - DXF import; parts nested inside another part's hole; clearance offset for imported
   openings
 - multi-sheet job export
+
+## Enclosing box
+
+On a packaging sheet, the Box panel sets what the insert ships in. Pick a mailer, take
+one of the smallest that fit, or choose Custom size and enter the inside dimensions of
+any other box, closed by a hinged lid or four flaps. The panel shows the room left side to
+side, front to back, and overhead. An insert bigger than its box is a problem like any
+other and holds its programs; one with less than the clearance you asked for is only
+flagged. **Size deck to box** makes the deck fill the box, less the clearance.
+
+The box is drawn around the deck on the plan, with its dimensions, and around the folded
+insert in 3D. The Dimensions button below the plan turns the measurements off, in exported
+SVG too, where they sit in a group called `dimensions`. They are never in G-code.
+
+Box sizes are the inside dimensions on Uline's kraft and white literature mailer pages as
+of 2026-12-17, which Uline makes to ±1/8 in. The board's thickness and the outside size are
+not listed there, so the 3D box's walls are only for looks. KorCad is not affiliated with Uline.
 
 ## Canvas
 

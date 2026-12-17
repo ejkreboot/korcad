@@ -133,6 +133,33 @@ export type Support = {
 };
 
 /**
+ * How a box closes: a `mailer` by a lid hinged along its length and tucked in
+ * at the front, a `carton` by four flaps.
+ */
+export type EnclosureStyle = 'mailer' | 'carton';
+export type EnclosureColor = 'kraft' | 'white';
+
+/**
+ * The bought box the insert goes in. It is never cut, so it is measured as it
+ * is sold: by its inside, the length being its longer hinged or flapped side.
+ * A catalog box is saved with its dimensions, so a design stays what it was
+ * whatever later becomes of the catalog.
+ */
+export type Enclosure = {
+	/** The supplier's model number, or `null` for a size typed in. */
+	readonly model: string | null;
+	readonly style: EnclosureStyle;
+	readonly color: EnclosureColor;
+	readonly length: number;
+	readonly width: number;
+	readonly height: number;
+	/** Room wanted on each side of the insert. */
+	readonly clearance: number;
+	/** Which way the box's length runs across the deck's plan. */
+	readonly lengthAxis: 'x' | 'y';
+};
+
+/**
  * Everything the packaging workspace keeps in a document.
  *
  * Document-scoped rather than per sheet: the deck sheet carries the pockets,
@@ -168,6 +195,8 @@ export type PackagingData = {
 	readonly pocketGroups: readonly EntityGroup[];
 	/** Risers, platforms, and trays. Saved as `risers` before version 8. */
 	readonly supports: readonly Support[];
+	/** The box the insert is made for, or `null` when it stands alone. */
+	readonly enclosure: Enclosure | null;
 };
 
 declare module '$lib/core/design/workspace.js' {

@@ -597,7 +597,7 @@ export function buildAssembly(
 
 	return {
 		groups,
-		extent: { w: design.deckW, d: design.deckH, h: surface },
+		extent: { x: 0, y: 0, z: 0, w: design.deckW, d: design.deckH, h: surface },
 		// Supports are dragged across the deck's top face.
 		dragPlaneZ: surface,
 		finish: design.boardFinish

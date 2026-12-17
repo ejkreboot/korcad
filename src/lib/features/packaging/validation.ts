@@ -8,6 +8,7 @@ import {
 } from '$lib/core/design/diagnostics.js';
 import type { DesignState, Side, SideFlags } from '$lib/core/design/types.js';
 import type { Selection } from '$lib/core/design/workspace.js';
+import { validateEnclosure } from './enclosure.js';
 import { perimeterBounds } from './perimeter.js';
 import { riserFlatBounds, trayHasPull, trayMetrics, trayPullWidthAtMouth } from './supports.js';
 import { supportHasAncestor, supportPlacementLimits } from './mounting.js';
@@ -418,6 +419,8 @@ export function validate(document: DesignState): Diagnostic[] {
 			}
 		}
 	}
+
+	found.push(...validateEnclosure(document));
 
 	return distinctDiagnostics(found);
 }

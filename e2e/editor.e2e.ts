@@ -382,12 +382,14 @@ test('folds the once-per-job settings away, above the selection panel', async ({
 	const order = await page
 		.locator('.sidebar h2')
 		.evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim()));
-	expect(order.slice(0, 6)).toEqual([
+	expect(order.slice(0, 7)).toEqual([
 		'Material',
 		'Tool',
 		'Machine',
 		'Table surface',
 		'Run',
+		// The packaging workspace's own panels follow the shell's; this one says there is no box.
+		'Box none',
 		'Stock and top deck'
 	]);
 

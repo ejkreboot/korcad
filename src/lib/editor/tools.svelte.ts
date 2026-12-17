@@ -32,6 +32,11 @@ export function createToolState() {
 	let viewMode = $state<ViewMode>('flat');
 	/** How solid the assembly preview draws its fading parts; below 1 shows what is inside. */
 	let fadeOpacity = $state(1);
+	/** The same for an enclosure around the work, and whether it stands open. */
+	let enclosureOpacity = $state(1);
+	let enclosureOpen = $state(true);
+	/** Whether the plan shows its measurements, on the canvas and in an exported drawing. */
+	let dimensionsShown = $state(true);
 	// A drawing aid rather than a property of the design, so it is not saved.
 	let snapEnabled = $state(false);
 	// Kept current by the canvas; zooming needs it to anchor on a pixel.
@@ -64,6 +69,15 @@ export function createToolState() {
 		},
 		get fadeOpacity() {
 			return fadeOpacity;
+		},
+		get enclosureOpacity() {
+			return enclosureOpacity;
+		},
+		get enclosureOpen() {
+			return enclosureOpen;
+		},
+		get dimensionsShown() {
+			return dimensionsShown;
 		},
 		get snapEnabled() {
 			return snapEnabled;
@@ -123,6 +137,15 @@ export function createToolState() {
 		},
 		setFadeOpacity(next: number) {
 			fadeOpacity = next;
+		},
+		setEnclosureOpacity(next: number) {
+			enclosureOpacity = next;
+		},
+		setEnclosureOpen(open: boolean) {
+			enclosureOpen = open;
+		},
+		setDimensionsShown(shown: boolean) {
+			dimensionsShown = shown;
 		}
 	};
 }

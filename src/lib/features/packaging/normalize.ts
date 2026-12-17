@@ -1,8 +1,14 @@
 import { DEFAULT_MACHINE_PROFILE_ID } from '$lib/core/design/defaults.js';
 import { finite, groupIdOf, isRecord, normalizeGroups } from '$lib/core/design/normalize.js';
 import type { DesignState, FoldDirection, SideFlags } from '$lib/core/design/types.js';
-import { createDefaultPackaging, pocketDefaults, supportDefaults } from './defaults.js';
+import {
+	createDefaultPackaging,
+	DEFAULT_CLEARANCE,
+	pocketDefaults,
+	supportDefaults
+} from './defaults.js';
 import type {
+	Enclosure,
 	PackagingData,
 	Pocket,
 	PocketPurpose,
@@ -201,6 +207,23 @@ function normalizeSupport(value: unknown, index: number, deckSheetId: string): S
 	};
 }
 
+/** Reads the box. One without its three dimensions is no box at all. */
+function normalizeEnclosure(value: unknown): Enclosure | null {
+	if (!isRecord(value)) return null;
+	const { length, width, height } = value;
+	if (!finite(length) || !finite(width) || !finite(height)) return null;
+	return {
+		model: typeof value.model === 'string' && value.model ? value.model : null,
+		style: value.style === 'carton' ? 'carton' : 'mailer',
+		color: value.color === 'white' ? 'white' : 'kraft',
+		length,
+		width,
+		height,
+		clearance: finite(value.clearance) ? value.clearance : DEFAULT_CLEARANCE,
+		lengthAxis: value.lengthAxis === 'y' ? 'y' : 'x'
+	};
+}
+
 /**
  * Reads packaging data and makes sure its deck has a sheet to be cut from.
  *
@@ -269,7 +292,8 @@ export function normalizePackaging(raw: unknown, document: DesignState): DesignS
 			supports,
 			new Set([deckSheetId, ...document.sheets.map((sheet) => sheet.id)])
 		),
-		supports
+		supports,
+		enclosure: normalizeEnclosure(saved.enclosure)
 	};
 
 	const sheets = document.sheets.some((sheet) => sheet.id === deckSheetId)

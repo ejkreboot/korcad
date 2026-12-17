@@ -15,6 +15,8 @@ export const PACKAGING_UI: WorkspaceUi = {
 	assembly: {
 		canvasLabel: '3D packaging assembly',
 		fadeLabel: 'Deck',
+		enclosureLabel: 'Box',
+		lidLabel: 'Open box',
 		controller: createPackagingAssembly
 	}
 };

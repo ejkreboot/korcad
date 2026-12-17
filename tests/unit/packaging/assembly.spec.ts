@@ -394,7 +394,14 @@ describe('buildAssembly', () => {
 		});
 		const assembly = buildAssembly(source);
 		// The deck underside stands on the 40 mm wall, and supports slide across its top face.
-		expect(assembly.extent).toEqual({ w: view(source).deckW, d: view(source).deckH, h: 42 });
+		expect(assembly.extent).toEqual({
+			x: 0,
+			y: 0,
+			z: 0,
+			w: view(source).deckW,
+			d: view(source).deckH,
+			h: 42
+		});
 		expect(assembly.dragPlaneZ).toBe(42);
 		expect(assembly.finish).toBe('kraft');
 	});

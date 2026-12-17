@@ -155,12 +155,16 @@ describe('packaging through the registry', () => {
 
 	it('builds the assembly with the selected support highlighted', () => {
 		const design = supportDesign();
-		expect(PACKAGING_WORKSPACE.assembly?.(design, { kind: 'support', id: 'tray-1' })).toEqual(
-			buildAssembly(design, 'tray-1')
-		);
-		expect(PACKAGING_WORKSPACE.assembly?.(design, { kind: 'pocket', id: 'x' })).toEqual(
-			buildAssembly(design, null)
-		);
+		expect(
+			PACKAGING_WORKSPACE.assembly?.(
+				design,
+				{ kind: 'support', id: 'tray-1' },
+				{ enclosureOpen: true }
+			)
+		).toEqual(buildAssembly(design, 'tray-1'));
+		expect(
+			PACKAGING_WORKSPACE.assembly?.(design, { kind: 'pocket', id: 'x' }, { enclosureOpen: true })
+		).toEqual(buildAssembly(design, null));
 	});
 
 	it('labels openings on the deck and supports on the sheet they are cut from', () => {

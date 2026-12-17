@@ -1,5 +1,6 @@
 import type { Assembly } from '$lib/core/assembly/model.js';
 import type { GcodeOptions } from '$lib/core/cam/gcode.js';
+import type { Annotations } from '$lib/core/design/dimensions.js';
 import type { Diagnostic } from '$lib/core/design/diagnostics.js';
 import type { MaterialValues } from '$lib/core/design/material.js';
 import type { WorkspaceReader } from '$lib/core/design/normalize.js';
@@ -88,6 +89,12 @@ export type WorkspaceMaterial = {
 	apply(design: DesignState, values: MaterialValues): DesignState;
 };
 
+/** How the 3D preview is being looked at, where that changes what there is to draw. */
+export type AssemblyView = {
+	/** Whether an enclosure around the work stands open. */
+	readonly enclosureOpen: boolean;
+};
+
 /** Behaviour a workspace has or lacks outright; absent features are hidden, not disabled. */
 export type WorkspaceCapabilities = {
 	/** Board is creased and folded, so there is a crease program and fold UI. */
@@ -129,11 +136,13 @@ export type Workspace<Id extends WorkspaceId = WorkspaceId> = WorkspaceReader & 
 	/** Manufacturability messages for this workspace's part of the document. */
 	validate(design: DesignState): Diagnostic[];
 	/** The assembled 3D description, for a workspace with the `assembly` capability. */
-	assembly?(design: DesignState, selection: Selection | null): Assembly;
+	assembly?(design: DesignState, selection: Selection | null, view: AssemblyView): Assembly;
 	/** Options for the programs exported from one of this workspace's sheets. */
 	gcodeOptions(design: DesignState, sheetId: string): GcodeOptions;
 	/** Entity names printed into a sheet's design SVG. */
 	labels(design: DesignState, sheetId: string): SvgLabel[];
+	/** Measurements and reference outlines drawn over a sheet's plan, for a workspace that has them. */
+	annotations?(design: DesignState, sheetId: string): Annotations;
 	/** Whether a selection still names something in the document. */
 	selectionExists(design: DesignState, selection: Selection): boolean;
 	/** Bounds to frame a selection on a sheet, or `null` when it is not drawn there. */

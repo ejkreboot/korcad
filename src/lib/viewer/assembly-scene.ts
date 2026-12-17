@@ -29,11 +29,14 @@ const BOARD: Record<AssemblyMaterial, { color: number; roughness: number }> = {
 	plate: { color: 0xd8dad8, roughness: 0.94 },
 	wall: { color: 0xc7cac7, roughness: 0.96 },
 	recess: { color: 0xb9bcba, roughness: 0.97 },
-	part: { color: 0xd0d3d0, roughness: 0.9 }
+	part: { color: 0xd0d3d0, roughness: 0.9 },
+	enclosure: { color: 0xe6e8e6, roughness: 0.92 }
 };
 const SELECTED_PART = { color: 0xbfc4c0, roughness: 0.86 };
 /** Kraft board reads as one brown regardless of which part it was cut from. */
 const KRAFT = 0xb99b70;
+/** A kraft box is drawn a shade darker than kraft work, so the two read apart. */
+const KRAFT_ENCLOSURE = 0x9c7d53;
 
 /**
  * A deterministic grey-noise tile used as a bump map, so board faces catch the
@@ -65,7 +68,7 @@ export function createPaperTexture(): THREE.CanvasTexture {
  * that a rebuild can dispose the previous set without touching live meshes.
  */
 function createMaterials(
-	finish: Assembly['finish'],
+	{ finish, enclosureFinish }: Pick<Assembly, 'finish' | 'enclosureFinish'>,
 	paperTexture: THREE.Texture
 ): (material: AssemblyMaterial, selected: boolean) => THREE.MeshStandardMaterial {
 	const cache = new Map<string, THREE.MeshStandardMaterial>();
@@ -75,7 +78,14 @@ function createMaterials(
 		if (existing) return existing;
 		const spec = material === 'part' && selected ? SELECTED_PART : BOARD[material];
 		const created = new THREE.MeshStandardMaterial({
-			color: finish === 'kraft' ? KRAFT : spec.color,
+			color:
+				material === 'enclosure'
+					? enclosureFinish === 'kraft'
+						? KRAFT_ENCLOSURE
+						: spec.color
+					: finish === 'kraft'
+						? KRAFT
+						: spec.color,
 			bumpMap: paperTexture,
 			bumpScale: 0.12,
 			roughness: spec.roughness,
@@ -302,6 +312,8 @@ export type BuiltScene = {
 	readonly root: THREE.Group;
 	/** Meshes and edges of the enclosing piece, which the opacity control fades. */
 	readonly fadingObjects: readonly THREE.Object3D[];
+	/** Meshes and edges of the enclosure around it all, which fades on its own. */
+	readonly enclosureObjects: readonly THREE.Object3D[];
 	/** Groups that can be picked and dragged, tagged with `userData.draggableId`. */
 	readonly dragTargets: readonly THREE.Object3D[];
 };
@@ -349,14 +361,16 @@ function addGroup(
 	root: THREE.Group,
 	group: AssemblyGroup,
 	board: ReturnType<typeof createMaterials>,
-	fadingObjects: THREE.Object3D[]
+	fadingObjects: THREE.Object3D[],
+	enclosureObjects: THREE.Object3D[]
 ): THREE.Group {
 	const container = new THREE.Group();
 	container.position.set(group.origin.x, group.origin.y, 0);
 	if (group.draggableId) container.userData.draggableId = group.draggableId;
 	for (const part of group.parts) {
 		const created = addPart(container, part, group.selected, board);
-		if (part.fades) fadingObjects.push(...created);
+		if (group.enclosure) enclosureObjects.push(...created);
+		else if (part.fades) fadingObjects.push(...created);
 	}
 	root.add(container);
 	return container;
@@ -368,12 +382,13 @@ function addGroup(
  */
 export function buildScene(assembly: Assembly, paperTexture: THREE.Texture): BuiltScene {
 	const root = new THREE.Group();
-	const board = createMaterials(assembly.finish, paperTexture);
+	const board = createMaterials(assembly, paperTexture);
 	const fadingObjects: THREE.Object3D[] = [];
+	const enclosureObjects: THREE.Object3D[] = [];
 	const dragTargets: THREE.Object3D[] = [];
 
 	for (const group of assembly.groups) {
-		const container = addGroup(root, group, board, fadingObjects);
+		const container = addGroup(root, group, board, fadingObjects, enclosureObjects);
 		if (group.draggableId) dragTargets.push(container);
 	}
 
@@ -384,11 +399,12 @@ export function buildScene(assembly: Assembly, paperTexture: THREE.Texture): Bui
 		),
 		new THREE.ShadowMaterial({ color: 0x3d3a34, opacity: 0.14 })
 	);
-	ground.position.set(assembly.extent.w / 2, assembly.extent.d / 2, -1.5);
+	const { x, y, z, w, d } = assembly.extent;
+	ground.position.set(x + w / 2, y + d / 2, z - 1.5);
 	ground.receiveShadow = true;
 	root.add(ground);
 
-	return { root, fadingObjects, dragTargets };
+	return { root, fadingObjects, enclosureObjects, dragTargets };
 }
 
 /** Releases every geometry and material under `group` and detaches it. */

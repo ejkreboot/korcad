@@ -784,6 +784,42 @@ input[type='number'] {
 	fill: var(--accent);
 }
 
+/* Measurements and reference outlines: on the plan, never in a program. */
+.drawing .dimension,
+.drawing .guide {
+	fill: none;
+	stroke: var(--ink-soft);
+	stroke-width: 1;
+	vector-effect: non-scaling-stroke;
+	pointer-events: none;
+}
+
+.drawing .dimension.extension {
+	stroke-width: 0.6;
+	opacity: 0.7;
+}
+
+.drawing .guide {
+	stroke-width: 1.4;
+	stroke-dasharray: 9 3 2 3;
+}
+
+/* A halo of the sheet's own colour keeps the figures legible over lines. */
+.drawing .dimension-text,
+.drawing .guide-name {
+	fill: var(--ink);
+	stroke: var(--surface);
+	stroke-width: calc(3px / var(--vs));
+	paint-order: stroke;
+	font-family: var(--mono);
+	font-size: calc(10px / var(--vs));
+	pointer-events: none;
+}
+
+.drawing .dimension-text {
+	text-anchor: middle;
+}
+
 /* Where a problem is, under the handles so that a part at fault can still be dragged clear. */
 .drawing .fault-box {
 	fill: var(--danger);

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { SHEET } from '$lib/core/constants.js';
+	import { dimensionLines, guideCorner, NO_ANNOTATIONS } from '$lib/core/design/dimensions.js';
 	import { clamp, snap } from '$lib/core/units.js';
 	import { point, type Point } from '$lib/core/geometry/primitives.js';
 	import type { DesignPath } from '$lib/core/design/types.js';
@@ -95,6 +96,17 @@
 		outlining &&
 			tools.cursor !== null &&
 			closesOutline(tools.outline, controller.draftPoint(tools.cursor), closeRadius)
+	);
+
+	const annotations = $derived(
+		(tools.dimensionsShown && editor.workspace.annotations?.(design, design.activeSheetId)) ||
+			NO_ANNOTATIONS
+	);
+	const measured = $derived(
+		annotations.dimensions.flatMap((dimension) => {
+			const lines = dimensionLines(dimension);
+			return lines ? [{ ...lines, text: dimension.text }] : [];
+		})
 	);
 
 	/** The box of every part at fault that is drawn on this sheet, once each. */
@@ -323,6 +335,15 @@
 				/>
 			{/each}
 
+			{#each annotations.guides as guide (guide.name)}
+				<polygon class="guide" points={guide.outline.map((p) => `${p.x},${p.y}`).join(' ')} />
+			{/each}
+			{#each measured as item, index (index)}
+				{#each [item.line, ...item.extensions] as [a, b], part (part)}
+					<line class="dimension" class:extension={part > 0} x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
+				{/each}
+			{/each}
+
 			{#each faults as box (box.key)}
 				<rect
 					class="fault-box"
@@ -380,6 +401,22 @@
 		</g>
 
 		<!-- Labels live outside the flip so their glyphs are not mirrored. -->
+		{#each annotations.guides as guide (guide.name)}
+			{@const corner = guideCorner(guide)}
+			{#if corner}
+				<text class="guide-name" x={corner.x} y={SHEET - corner.y} dy="-0.5em">{guide.name}</text>
+			{/if}
+		{/each}
+		{#each measured as item, index (index)}
+			{@const y = SHEET - item.middle.y}
+			<text
+				class="dimension-text"
+				x={item.middle.x}
+				{y}
+				dy="-0.4em"
+				transform={item.upright ? `rotate(-90 ${item.middle.x} ${y})` : undefined}>{item.text}</text
+			>
+		{/each}
 		<ui.CanvasLayer {editor} {tools} plane="labels" {drawing} {screenUnit} />
 	</svg>
 </div>
