@@ -41,11 +41,11 @@ async function openTrayParts(page: Page): Promise<void> {
 	await page.mouse.up();
 
 	// The preset gives a tray a bottom finger pull, which at this position would
-	// break through the deck edge and block export.
+	// break through the panel edge and block export.
 	await page.getByRole('checkbox', { name: 'Bottom' }).uncheck();
 	await expect(page.locator('.status.ok')).toBeVisible();
 
-	await page.getByRole('tab', { name: /Parts/ }).click();
+	await page.getByRole('tab', { name: 'Sheet 2' }).click();
 	await expect(page.getByRole('button', { name: 'Simulate' })).toBeEnabled();
 }
 
@@ -57,7 +57,7 @@ test('draws the whole programmed path before anything has run', async ({ page })
 	await expect(page.locator('.sim-phase')).toContainText('Score + cut');
 	await expect(page.locator('.sim-phase')).toContainText('Drag knife');
 	// Programs are per sheet, so the dialog says which one is being run.
-	await expect(page.locator('#sim-title')).toContainText('Deck');
+	await expect(page.locator('#sim-title')).toContainText('Sheet 1');
 
 	// Cut, score, and travel are each drawn as their own layer.
 	await expect(page.locator('.sim-layer.cut')).toHaveCount(1);
@@ -222,7 +222,7 @@ test('closes and is not left running in the background', async ({ page }) => {
 test('cannot be opened while the design fails validation', async ({ page }) => {
 	await gotoEditor(page);
 	// A wall taller than the sheet allows makes the design unmanufacturable.
-	await page.getByLabel(/^Wall \(/).fill('40');
+	await page.getByLabel('Wall', { exact: true }).fill('40');
 	await expect(page.locator('.status.error')).toBeVisible();
 
 	await expect(page.getByRole('button', { name: 'Simulate' })).toBeDisabled();

@@ -6,7 +6,7 @@ import { gotoEditor, readDraft, togglePanel } from './helpers.js';
  *
  * The machine settings used to live on the document, so changing the
  * cut depth changed it for the whole job. They now belong to a named profile
- * that each sheet references, which is what lets one job hold a creased deck
+ * that each sheet references, which is what lets one job hold a creased panel
  * and a routed sheet. What needs a browser is that the panel edits the profile
  * rather than the document, and that a saved draft carries the new shape.
  */
@@ -41,7 +41,7 @@ test('names the profile the active sheet is cut on', async ({ page }) => {
 	await expect(page.getByLabel('Tool name')).toHaveValue('Drag knife');
 	// The panel says whose settings these are, so a shared edit is not a surprise.
 	await expect(page.locator('.panel', { hasText: 'Tool name' })).toContainText('Drag knife');
-	await expect(page.locator('.panel', { hasText: 'Tool name' })).toContainText('Deck');
+	await expect(page.locator('.panel', { hasText: 'Tool name' })).toContainText('Sheet 1');
 
 	const saved = await draft(page);
 	expect(saved.machineProfiles).toHaveLength(1);
@@ -77,9 +77,9 @@ test('renames a profile without disturbing the sheets that use it', async ({ pag
 
 test('cuts a new sheet on the machine already in use', async ({ page }) => {
 	await gotoEditor(page);
-	await page.getByRole('tab', { name: 'Deck' }).waitFor();
+	await page.getByRole('tab', { name: 'Sheet 1' }).waitFor();
 	await page.getByRole('button', { name: 'Add a sheet' }).click();
-	await page.getByRole('menuitem', { name: /Folded Packaging sheet/ }).click();
+	await page.getByRole('menuitem', { name: /^Parts/ }).click();
 
 	await expect.poll(async () => (await draft(page)).sheets?.length).toBe(2);
 	const saved = await draft(page);

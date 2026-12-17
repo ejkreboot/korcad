@@ -29,10 +29,10 @@ export function createPackagingAssembly(editor: EditorState, tools: ToolState): 
 		switch (mount.anchor) {
 			case 'box-floor':
 				return 'on the box floor';
-			case 'deck-top':
-				return 'on the top deck';
-			case 'deck-underside':
-				return 'under the top deck';
+			case 'panel-top':
+				return 'on the top panel';
+			case 'panel-underside':
+				return 'under the top panel';
 			case 'support-top': {
 				const host = supportById(mount.supportId);
 				return host ? `on ${host.name}` : 'on a missing support';

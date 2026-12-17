@@ -11,7 +11,7 @@ import type { Point } from '$lib/core/geometry/primitives.js';
  * the surface it stands on.
  *
  * The model names no workspace's parts. A workspace maps its own vocabulary
- * onto these forms and materials: packaging's deck is `plate` board, its supports
+ * onto these forms and materials: packaging's panel is `plate` board, its supports
  * are draggable groups of `part` material.
  */
 export type Point3 = { readonly x: number; readonly y: number; readonly z: number };
@@ -77,6 +77,8 @@ export type AssemblyPart = PartShape & {
 	 * that leans is given the level direction nearest its own.
 	 */
 	readonly facing: Point3;
+	/** What colour a `product` is, as `#rrggbb`; board is coloured by its `BoardLook`. */
+	readonly color?: string;
 	/** The panel of its net this is the board of, for parts folded from one. */
 	readonly panel?: string;
 	/**

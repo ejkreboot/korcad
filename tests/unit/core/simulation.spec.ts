@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MACHINE_PROFILE_ID } from '$lib/core/design/defaults.js';
 import { supportDefaults } from '$lib/features/packaging/defaults.js';
-import { createDefaultDesign } from '$lib/features/document.js';
 import type { DesignPath, DesignState } from '$lib/core/design/types.js';
 import type { Support } from '$lib/features/packaging/types.js';
 import { point } from '$lib/core/geometry/primitives.js';
@@ -17,11 +16,16 @@ import {
 	type SimulationMove
 } from '$lib/core/cam/simulation.js';
 import { allGeometry } from '$lib/features/packaging/model.js';
-import { view, withMachine, patchDesign, type DesignPatch } from '../../support/designs.js';
+import {
+	baseDesign,
+	view,
+	withMachine,
+	patchDesign,
+	type DesignPatch
+} from '../../support/designs.js';
 import { intent } from '../../support/paths.js';
 
-const design = (overrides: DesignPatch = {}): DesignState =>
-	patchDesign(createDefaultDesign(), overrides);
+const design = (overrides: DesignPatch = {}): DesignState => patchDesign(baseDesign(), overrides);
 
 const score = (direction: 'up' | 'down'): DesignPath => ({
 	points: [point(10, 10), point(60, 10)],
@@ -55,25 +59,27 @@ const cutting = (body: string) => `; 1: cut exterior\n${body}`;
  * fold up out of the sheet, and its net is cut from a parts sheet.
  */
 const trayDesign = (): DesignState =>
-	patchDesign(createDefaultDesign(), {
+	patchDesign(baseDesign(), {
 		sheets: [
 			{
 				id: 'deck',
-				name: 'Deck',
+				name: 'Panel',
 				workspace: 'packaging',
+				type: 'insert',
 				machineProfileId: DEFAULT_MACHINE_PROFILE_ID
 			},
 			{
 				id: 'parts',
 				name: 'Parts 1',
 				workspace: 'packaging',
+				type: 'parts',
 				machineProfileId: DEFAULT_MACHINE_PROFILE_ID
 			}
 		],
 		activeSheetId: 'parts',
 		supports: [
 			{
-				...supportDefaults(),
+				...supportDefaults('deck'),
 				kind: 'tray',
 				id: 'tray',
 				name: 'Tablet tray',
@@ -90,7 +96,7 @@ const trayDesign = (): DesignState =>
 				flatY: 100,
 				assemblyX: 40,
 				assemblyY: 50,
-				mount: { anchor: 'deck-underside', offset: 0 }
+				mount: { anchor: 'panel-underside', offset: 0 }
 			} satisfies Support
 		]
 	});

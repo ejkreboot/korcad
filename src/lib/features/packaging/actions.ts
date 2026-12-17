@@ -11,6 +11,7 @@ import type {
 	Product,
 	BoardTypeId,
 	Enclosure,
+	Insert,
 	PackagingData,
 	Pocket,
 	RegionRef,
@@ -18,19 +19,30 @@ import type {
 } from './types.js';
 import { withBoardType } from './boards.js';
 import { createPocket } from './defaults.js';
-import { sizeDeckToEnclosure } from './enclosure.js';
-import { DEFAULT_EASE, openingFor } from './planner.js';
+import { sizePanelToEnclosure } from './enclosure.js';
+import { openingFor, productOpening } from './products.js';
+import type { PanelChange } from './manipulation.js';
 import { pocketSheetId, sameRegion } from './hosts.js';
 import { addPart, dropParts, enclosureTemplate, reshapePart, updatePart } from './parts.js';
 import { hostFor } from './regions.js';
 import { cutoutPoints, openingOutline } from './geometry.js';
-import { packagingSheetView, packagingView, withPackaging, type PackagingView } from './view.js';
+import {
+	packagingData,
+	packagingSheetView,
+	packagingView,
+	withInsert,
+	withPackaging,
+	type PackagingView
+} from './view.js';
 
 /**
  * Packaging's verbs. Each is a pure change to the document; `packagingActions`
  * binds them to the editor's one update primitive so a component can call
  * `actions.addPocket(pocket)` and get one undo step.
  */
+
+/** Room left round a product unless asked for otherwise, in millimetres. */
+export const DEFAULT_EASE = 1;
 
 /** The selection kinds packaging gives its entities. */
 export type PackagingSelectionKind = 'pocket' | 'pocket-group' | 'support' | 'part' | 'enclosure';
@@ -288,7 +300,7 @@ export function removePocketGroup(design: DesignState, id: string): DesignState 
 	);
 }
 
-/** Adds an imported group and its openings to the deck. */
+/** Adds an imported group and its openings. */
 export function addPocketGroup(
 	design: DesignState,
 	group: EntityGroup,
@@ -302,7 +314,7 @@ export function addPocketGroup(
 }
 
 /**
- * Adds a support, finding room for its net. A tray is drawn on the deck but
+ * Adds a support, finding room for its net. A tray is drawn on the panel but
  * cut from a parts sheet, so placement may add a sheet.
  */
 export function addSupport(
@@ -348,11 +360,21 @@ export function removeSupport(design: DesignState, id: string): DesignState {
 	return withPackaging(design, (data) => dropSupports(data, (support) => support.id === id));
 }
 
-/** The supports cut from a sheet go with it, and so do their openings and its stock cuts. */
+/** Packaging data without an insert: its panel, the openings in it, and its supports wherever they are cut. */
+const dropInsert = (data: PackagingData, insertId: string): PackagingData => {
+	const kept = dropSupports(data, (support) => support.insertId === insertId);
+	return pruneGroups({
+		...kept,
+		inserts: kept.inserts.filter((insert) => insert.sheetId !== insertId),
+		pockets: kept.pockets.filter(({ host }) => host.kind !== 'panel' || host.sheetId !== insertId)
+	});
+};
+
+/** Everything cut from a sheet goes with it, with the openings in each, and its insert's supports. */
 export function releaseSheet(design: DesignState, sheetId: string): DesignState {
 	return withPackaging(design, (data) => {
 		const kept = dropParts(
-			dropSupports(data, (support) => support.sheetId === sheetId),
+			dropSupports(dropInsert(data, sheetId), (support) => support.sheetId === sheetId),
 			(part) => part.sheetId === sheetId
 		);
 		return pruneGroups({
@@ -362,13 +384,31 @@ export function releaseSheet(design: DesignState, sheetId: string): DesignState 
 	});
 }
 
-/** Adds a product, with an opening for it in the middle of the deck. */
+/**
+ * Makes a sheet another type. One that becomes an insert is given a panel as
+ * the document is reconciled; one that stops being one loses its insert, but
+ * keeps the parts that are cut from it.
+ */
+export function setSheetType(design: DesignState, sheetId: string, type: string): DesignState {
+	const sheets = design.sheets.map((sheet) => (sheet.id === sheetId ? { ...sheet, type } : sheet));
+	const next = { ...design, sheets };
+	return type === 'insert' ? next : withPackaging(next, (data) => dropInsert(data, sheetId));
+}
+
+/**
+ * Adds a product, with an opening for it in the middle of the panel. A design
+ * with no insert has nowhere to open, so only the product is added.
+ */
 export function addProduct(design: DesignState, product: Product, pocketId: string): DesignState {
-	const { deckX, deckY, deckW, deckH } = packagingView(design);
-	const middle = { x: deckX + deckW / 2 - 0.5, y: deckY + deckH / 2, w: 1, h: 0 };
+	const { insertId, panelX, panelY, panelW, panelH } = packagingView(design);
+	if (!insertId) {
+		return withPackaging(design, (data) => ({ ...data, products: [...data.products, product] }));
+	}
+	const middle = { x: panelX + panelW / 2 - 0.5, y: panelY + panelH / 2, w: 1, h: 0 };
 	const pocket = createPocket({
 		id: pocketId,
 		name: product.name,
+		host: { kind: 'panel', sheetId: insertId },
 		productId: product.id,
 		wallDepth: 0,
 		...openingFor(product, middle)
@@ -380,24 +420,43 @@ export function addProduct(design: DesignState, product: Product, pocketId: stri
 	}));
 }
 
-/** Changes a product, and the openings that hold it with it when its size does. */
+/** Changes a product, and the openings and trays that hold it with it when its plan does. */
 export function updateProduct(
 	design: DesignState,
 	id: string,
 	values: Partial<Omit<Product, 'id'>>
 ): DesignState {
-	const was = packagingView(design).products.find((product) => product.id === id);
+	const was = packagingData(design).products.find((product) => product.id === id);
 	if (!was) return design;
 	const product = { ...was, ...values };
 	const changed = withPackaging(design, (data) => ({
 		...data,
 		products: data.products.map((item) => (item.id === id ? product : item))
 	}));
-	const resized = (['length', 'width', 'ease'] as const).some((key) => product[key] !== was[key]);
-	if (!resized || !(product.length > 0 && product.width > 0)) return changed;
+	const reshaped = (['length', 'width', 'ease', 'shape', 'outline'] as const).some(
+		(key) => product[key] !== was[key]
+	);
+	if (!reshaped || !(product.length > 0 && product.width > 0)) return changed;
+	const refitted = withPackaging(changed, (data) => ({
+		...data,
+		supports: data.supports.map((tray) => {
+			if (tray.productId !== id) return tray;
+			const { w, h } = productOpening(
+				{ ...product, shape: 'box' },
+				tray.w >= tray.d !== product.length >= product.width
+			);
+			return {
+				...tray,
+				w,
+				d: h,
+				assemblyX: round(tray.assemblyX + (tray.w - w) / 2),
+				assemblyY: round(tray.assemblyY + (tray.d - h) / 2)
+			};
+		})
+	}));
 	return updatePockets(
-		changed,
-		packagingView(changed)
+		refitted,
+		packagingData(refitted)
 			.pockets.filter((pocket) => pocket.productId === id)
 			.map((pocket) => ({ id: pocket.id, values: openingFor(product, pocket) }))
 	);
@@ -408,6 +467,9 @@ export function removeProduct(design: DesignState, id: string): DesignState {
 	return withPackaging(design, (data) => ({
 		...data,
 		products: data.products.filter((product) => product.id !== id),
+		supports: data.supports.map((tray) =>
+			tray.productId === id ? { ...tray, productId: null } : tray
+		),
 		pockets: data.pockets.map((pocket) =>
 			pocket.productId === id ? { ...pocket, productId: null } : pocket
 		)
@@ -425,9 +487,13 @@ const selectedId = (host: DocumentHost, kind: PackagingSelectionKind): string | 
 /** Packaging's verbs bound to an editor, for components. */
 export function packagingActions(host: DocumentHost) {
 	return {
-		/** The active sheet as packaging sees it: deck, perimeter, pockets, supports. */
+		/** The active sheet as packaging sees it, with the insert it or the selected support is about. */
 		get view(): PackagingView {
-			return packagingSheetView(host.design);
+			const support = selectedId(host, 'support');
+			const insertId = packagingData(host.design).supports.find(
+				(item) => item.id === support
+			)?.insertId;
+			return packagingSheetView(host.design, host.design.activeSheetId, insertId);
 		},
 		get selectedPocketId() {
 			return selectedId(host, 'pocket');
@@ -447,6 +513,11 @@ export function packagingActions(host: DocumentHost) {
 		setPackaging<K extends keyof PackagingData>(key: K, value: PackagingData[K]) {
 			host.update((design) => setPackagingValues(design, { [key]: value }));
 		},
+		/** Changes a setting of the insert being worked on. */
+		setInsert<K extends keyof Omit<Insert, 'sheetId'>>(key: K, value: Insert[K]) {
+			const { insertId } = this.view;
+			host.update((design) => withInsert(design, insertId, { [key]: value }));
+		},
 		get enclosureSelected() {
 			return selectedId(host, 'enclosure') !== null;
 		},
@@ -461,10 +532,12 @@ export function packagingActions(host: DocumentHost) {
 		},
 		/** Changes the box the insert goes in, or takes it away with `null`. */
 		setEnclosure(enclosure: Enclosure | null) {
-			host.update((design) => setPackagingValues(design, { enclosure }));
+			const { insertId } = this.view;
+			host.update((design) => withInsert(design, insertId, { enclosure }));
 		},
-		sizeDeckToEnclosure() {
-			host.update(sizeDeckToEnclosure);
+		sizePanelToEnclosure() {
+			const { insertId } = this.view;
+			host.update((design) => sizePanelToEnclosure(design, insertId));
 		},
 		/** Selects an opening, or the group it was imported with. */
 		selectPocket(id: string | null) {
@@ -530,7 +603,9 @@ export function packagingActions(host: DocumentHost) {
 		addProduct() {
 			const product: Product = {
 				id: crypto.randomUUID(),
-				name: `Product ${host.design.workspaces.packaging!.products.length + 1}`,
+				name: `Product ${packagingData(host.design).products.length + 1}`,
+				shape: 'box',
+				outline: null,
 				length: 100,
 				width: 60,
 				height: 40,
@@ -570,8 +645,12 @@ export function packagingActions(host: DocumentHost) {
 			host.select({ kind: 'part', id: added.part.id });
 		},
 
-		previewPackaging(values: Partial<PackagingData>) {
-			host.preview((design) => setPackagingValues(design, values));
+		previewPanel({ insert, pockets }: PanelChange) {
+			const { insertId } = this.view;
+			host.preview((design) => {
+				const next = withInsert(design, insertId, insert);
+				return pockets ? setPackagingValues(next, { pockets }) : next;
+			});
 		},
 		previewPocket(id: string, values: Partial<Pocket>) {
 			host.preview((design) => updatePocket(design, id, values));

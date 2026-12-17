@@ -50,13 +50,15 @@
 		</label>
 		{#each template?.parameters ?? [] as parameter (parameter.key)}
 			<label class="field">
-				{parameter.label} ({units})
-				<input
-					type="number"
-					step="0.001"
-					value={display(part.values[parameter.key] ?? parameter.value, units)}
-					oninput={(event) => setValue(parameter.key, event.currentTarget.value)}
-				/>
+				{parameter.label}
+				<span class="measure" data-unit={units}
+					><input
+						type="number"
+						step="0.001"
+						value={display(part.values[parameter.key] ?? parameter.value, units)}
+						oninput={(event) => setValue(parameter.key, event.currentTarget.value)}
+					/></span
+				>
 			</label>
 		{/each}
 		<label class="field">
@@ -98,6 +100,12 @@
 		{template?.description ?? ''}
 	</p>
 	{#if template}
-		<button class="button" onclick={saveTemplate}>Save template file</button>
+		<button class="button save" onclick={saveTemplate}>Save template file</button>
 	{/if}
 </section>
+
+<style>
+	.save {
+		margin-top: 14px;
+	}
+</style>

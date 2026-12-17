@@ -1,11 +1,12 @@
 import type { DesignState, Sheet } from '$lib/core/design/types.js';
 import type { NetPanel } from '$lib/core/fold/net.js';
+import { nextSheetName } from '$lib/core/design/sheets.js';
 import { round } from '$lib/core/units.js';
 import type { FoldSettings } from './fold.js';
 import { freeSpot, PLACEMENT_MARGIN } from './placement.js';
 import { layOutPart, type TemplateLayout } from './template-net.js';
 import { templateFor, TEMPLATES, type Template } from './templates.js';
-import type { Enclosure, PackagingData, TemplatePart } from './types.js';
+import type { Enclosure, PackagingData, PackagingSheetType, TemplatePart } from './types.js';
 import { packagingSheetView, withPackaging, type PackagingView } from './view.js';
 
 /** Parts made from templates: finding, placing, and changing them in the document. */
@@ -31,7 +32,7 @@ export const partPanels = (view: PackagingView, part: TemplatePart): readonly Ne
 
 /**
  * Adds a part from a template, on the first sheet with room for it, or a new
- * one. A template the design does not have is brought into it, so that the file
+ * one: of type `box` for a box, so that it is made up on its own. A template the design does not have is brought into it, so that the file
  * is whole wherever it is opened.
  */
 export function addPart(
@@ -60,7 +61,7 @@ export function addPart(
 		flatY: 0,
 		turned: false
 	};
-	const placed = settle(base, draft, newId);
+	const placed = settle(base, draft, newId, template.category === 'box' ? 'box' : 'parts');
 	return {
 		part: placed.part,
 		design: withPackaging(
@@ -74,7 +75,8 @@ export function addPart(
 function settle(
 	design: DesignState,
 	draft: TemplatePart,
-	newId: () => string
+	newId: () => string,
+	type: PackagingSheetType
 ): { readonly part: TemplatePart; readonly sheet?: Sheet } {
 	const view = packagingSheetView(design);
 	for (const turned of [draft.turned, !draft.turned]) {
@@ -95,8 +97,9 @@ function settle(
 	const bounds = partBounds(view, draft) ?? { left: 0, bottom: 0 };
 	const sheet: Sheet = {
 		id: newId(),
-		name: `Parts ${design.sheets.filter((item) => item.workspace === 'packaging').length}`,
+		name: nextSheetName(design.sheets),
 		workspace: 'packaging',
+		type,
 		machineProfileId: design.sheets.find((item) => item.id === design.activeSheetId)!
 			.machineProfileId
 	};

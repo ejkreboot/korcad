@@ -13,14 +13,14 @@ import { createPocket } from './defaults.js';
 import type { Pocket } from './types.js';
 import { openingOutline } from './geometry.js';
 import { hostFor } from './regions.js';
-import { packagingData, packagingView } from './view.js';
+import { packagingSheetView } from './view.js';
 
 /**
  * Brings the outline of a product drawing onto a sheet as openings, so an
  * irregular part gets a cutout of its own shape.
  *
  * Only the outermost outlines become openings. Everything inside an opening
- * falls out of the deck with its slug, so a hole in the product, or the inner
+ * falls out of the panel with its slug, so a hole in the product, or the inner
  * edge of an outline drawn as a thick stroke, has nothing left to be cut
  * from. Those are skipped and named in the notice rather than cut as loose
  * scraps.
@@ -37,8 +37,8 @@ const MIN_IMPORTED_OPENING = 1;
 
 /**
  * The document with a drawing's outermost outlines added to a sheet as imported
- * openings, and the first selected. They arrive centred on the deck on its own
- * sheet and centred on any other sheet, and are cut wherever they land: into
+ * openings, and the first selected. They arrive centred on an insert's panel on
+ * its own sheet and centred on any other sheet, and are cut wherever they land: into
  * the part they lie wholly on, or straight out of the stock. Throws with a
  * message for the operator when the file holds no closed outline or the sheet
  * is not a packaging sheet.
@@ -49,13 +49,12 @@ export function importSvgOpenings(
 	text: string,
 	fileName = 'the drawing'
 ): { design: DesignState; selection: Selection | null; notice: string } {
-	const data = packagingData(design);
-	const view = packagingView(design);
 	const sheet = design.sheets.find((candidate) => candidate.id === sheetId);
 	if (sheet?.workspace !== 'packaging') {
 		throw new Error('Openings are cut from a packaging sheet; switch to one to import them.');
 	}
-	const onDeck = sheetId === data.deckSheetId;
+	const view = packagingSheetView(design, sheetId);
+	const onPanel = sheetId === view.insertId;
 	const { outlines, skipped } = importSvgOutlines(text, fileName, MIN_IMPORTED_OPENING, 'openings');
 	const outer = outlines.filter((outline) => outline.depth === 0);
 	if (!outer.length) {
@@ -67,8 +66,8 @@ export function importSvgOpenings(
 		: skipped;
 
 	const extent = outlineBounds(outer.flatMap((outline) => outline.points));
-	const centre = onDeck
-		? { x: view.deckX + view.deckW / 2, y: view.deckY + view.deckH / 2 }
+	const centre = onPanel
+		? { x: view.panelX + view.panelW / 2, y: view.panelY + view.panelH / 2 }
 		: { x: view.sheetWidth / 2, y: view.sheetHeight / 2 };
 	const dx = centre.x - (extent.left + extent.right) / 2;
 	const dy = centre.y - (extent.bottom + extent.top) / 2;
@@ -80,6 +79,7 @@ export function importSvgOpenings(
 		);
 		return createPocket({
 			id: crypto.randomUUID(),
+			host: { kind: 'stock', sheetId },
 			name: outer.length === 1 ? name : `${name} ${index + 1}`,
 			purpose: 'imported',
 			shape: 'profile',
@@ -91,7 +91,7 @@ export function importSvgOpenings(
 	// One drawing goes to one owner: the part it lies wholly on, or the stock.
 	const host = hostFor(view, sheetId, placed.map(openingOutline));
 	const pockets = placed.map((pocket) => ({ ...pocket, host }));
-	const placeName = onDeck ? 'the deck' : `the ${sheet.name} sheet`;
+	const placeName = onPanel ? 'the panel' : sheet.name;
 	const skippedNote = notes.length ? ` Skipped ${notes.join(', ')}.` : '';
 	const summary = `${plural(pockets.length, 'opening')} from ${fileName} (${drawingSize(outer)})`;
 	if (pockets.length > 1) {

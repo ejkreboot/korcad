@@ -11,14 +11,14 @@ import {
 } from '$lib/features/packaging/actions.js';
 import { proportionalResize } from '$lib/core/geometry/outline.js';
 import {
-	applyDeckDrag,
+	applyPanelDrag,
 	applyPocketDrag,
 	applySupportDrag,
 	applySupportPlacement,
 	MIN_COMPONENT,
 	type Area,
 	type Corner,
-	type DeckAction
+	type PanelAction
 } from '$lib/features/packaging/manipulation.js';
 import { supportAssemblyOrigin } from '$lib/features/packaging/mounting.js';
 import { hostFor } from '$lib/features/packaging/regions.js';
@@ -28,7 +28,7 @@ import {
 	createSupportFromPreset,
 	isCutoutPreset,
 	isSupportPreset,
-	presetDrawsOnDeck
+	presetDrawsOnPanel
 } from '$lib/features/packaging/presets.js';
 import type { CanvasController, CanvasGesture } from '../index.js';
 
@@ -47,13 +47,13 @@ export function createPackagingCanvas(editor: EditorState, tools: ToolState): Ca
 	const supportById = (id: string | undefined) =>
 		actions.view.supports.find((support) => support.id === id);
 
-	const deckArea = (): Area => {
+	const panelArea = (): Area => {
 		const view = actions.view;
 		return {
-			left: view.deckX,
-			right: view.deckX + view.deckW,
-			bottom: view.deckY,
-			top: view.deckY + view.deckH
+			left: view.panelX,
+			right: view.panelX + view.panelW,
+			bottom: view.panelY,
+			top: view.panelY + view.panelH
 		};
 	};
 
@@ -68,12 +68,12 @@ export function createPackagingCanvas(editor: EditorState, tools: ToolState): Ca
 	const inArea = (stock: Point, area: Area): Point =>
 		point(clamp(stock.x, area.left, area.right), clamp(stock.y, area.bottom, area.top));
 
-	/** Clamped to the finished top deck, for anything that must live on it. */
-	const toDeck = (stock: Point): Point => inArea(stock, deckArea());
+	/** Clamped to the finished top panel, for anything that must live on it. */
+	const toPanel = (stock: Point): Point => inArea(stock, panelArea());
 
 	/**
 	 * A press on a group of imported openings, or one of its handles. The group
-	 * moves as one box kept on the deck, and a handle scales it proportionally
+	 * moves as one box kept on the panel, and a handle scales it proportionally
 	 * about the opposite corner, worked out from the openings as they were at
 	 * the press.
 	 */
@@ -106,18 +106,18 @@ export function createPackagingCanvas(editor: EditorState, tools: ToolState): Ca
 		};
 	}
 
-	/** A tray's deck opening is drawn on the deck; other supports on the sheet. */
-	const drawsOnDeck = () =>
-		tools.tool === 'support' && isSupportPreset(tools.preset) && presetDrawsOnDeck(tools.preset);
+	/** A tray's panel opening is drawn on the panel; other supports on the sheet. */
+	const drawsOnPanel = () =>
+		tools.tool === 'support' && isSupportPreset(tools.preset) && presetDrawsOnPanel(tools.preset);
 
-	/** Where a draft corner may go: a tray's opening stays on the deck, anything else on the sheet. */
+	/** Where a draft corner may go: a tray's opening stays on the panel, anything else on the sheet. */
 	function draftPoint(stock: Point): Point {
-		if (drawsOnDeck()) return toDeck(stock);
+		if (drawsOnPanel()) return toPanel(stock);
 		return tools.tool === 'cutout' ? inArea(stock, sheetArea()) : stock;
 	}
 
 	function press(target: Element, stock: Point): CanvasGesture | null {
-		const deckTarget = target.closest<HTMLElement>('[data-deck-action]');
+		const panelTarget = target.closest<HTMLElement>('[data-panel-action]');
 		const pocketTarget = target.closest<HTMLElement>('[data-pocket]');
 		const supportTarget = target.closest<HTMLElement>('[data-support]');
 		const placementTarget = target.closest<HTMLElement>('[data-support-placement]');
@@ -210,21 +210,21 @@ export function createPackagingCanvas(editor: EditorState, tools: ToolState): Ca
 				}
 			};
 		}
-		if (deckTarget) {
+		if (panelTarget) {
 			actions.selectPocket(null);
 			const view = actions.view;
-			const action = deckTarget.dataset.deckAction as DeckAction;
+			const action = panelTarget.dataset.panelAction as PanelAction;
 			const original = {
-				x: view.deckX,
-				y: view.deckY,
-				w: view.deckW,
-				h: view.deckH,
+				x: view.panelX,
+				y: view.panelY,
+				w: view.panelW,
+				h: view.panelH,
 				wall: view.perimeterWall,
 				pockets: view.pockets.map((p) => ({ id: p.id, x: p.x, y: p.y }))
 			};
 			return {
 				move(current) {
-					actions.previewPackaging(applyDeckDrag(dragView(), action, original, stock, current));
+					actions.previewPanel(applyPanelDrag(dragView(), action, original, stock, current));
 				}
 			};
 		}
@@ -243,11 +243,12 @@ export function createPackagingCanvas(editor: EditorState, tools: ToolState): Ca
 					tools.preset,
 					rect,
 					crypto.randomUUID(),
-					view.pockets.length + 1
+					view.pockets.length + 1,
+					{ kind: 'stock', sheetId: editor.design.activeSheetId }
 				);
 				const host = hostFor(view, editor.design.activeSheetId, [openingOutline(drawn)]);
 				actions.addPocket({ ...drawn, host });
-			} else if (tools.tool === 'support' && isSupportPreset(tools.preset)) {
+			} else if (view.insertId && tools.tool === 'support' && isSupportPreset(tools.preset)) {
 				actions.addSupport(
 					createSupportFromPreset(
 						tools.preset,

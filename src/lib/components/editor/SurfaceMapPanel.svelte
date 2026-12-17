@@ -219,22 +219,26 @@
 	</label>
 	<div class="form-grid">
 		<label class="field" title="How much of the table the grid covers, from X0 Y0">
-			Measured width ({unitLabel})
-			<input
-				type="number"
-				step="any"
-				value={shown(map.width)}
-				onchange={(e) => setArea('width', e.currentTarget)}
-			/>
+			Measured width
+			<span class="measure" data-unit={unitLabel}
+				><input
+					type="number"
+					step="any"
+					value={shown(map.width)}
+					onchange={(e) => setArea('width', e.currentTarget)}
+				/></span
+			>
 		</label>
 		<label class="field" title="How much of the table the grid covers, from X0 Y0">
-			Measured depth ({unitLabel})
-			<input
-				type="number"
-				step="any"
-				value={shown(map.height)}
-				onchange={(e) => setArea('height', e.currentTarget)}
-			/>
+			Measured depth
+			<span class="measure" data-unit={unitLabel}
+				><input
+					type="number"
+					step="any"
+					value={shown(map.height)}
+					onchange={(e) => setArea('height', e.currentTarget)}
+				/></span
+			>
 		</label>
 		<label class="field">
 			Columns
@@ -264,15 +268,17 @@
 			class="field"
 			title="How far in from the sheet's edges the outermost points stand, to keep them inside the machine's travel. Programs hold the edge points' heights out to the sheet's edge."
 		>
-			Inset from edges ({unitLabel})
-			<input
-				type="number"
-				min="0"
-				max={shown(MAX_SURFACE_INSET)}
-				step="any"
-				value={shown(map.inset)}
-				onchange={(e) => setInset(e.currentTarget)}
-			/>
+			Inset from edges
+			<span class="measure" data-unit={unitLabel}
+				><input
+					type="number"
+					min="0"
+					max={shown(MAX_SURFACE_INSET)}
+					step="any"
+					value={shown(map.inset)}
+					onchange={(e) => setInset(e.currentTarget)}
+				/></span
+			>
 		</label>
 	</div>
 	<p class="field-label">Z at each point ({unitLabel}), back of the table at the top</p>
@@ -321,27 +327,31 @@
 		<p class="field-label">Measure with the machine</p>
 		<div class="form-grid">
 			<label class="field" title="0 for foil or a thin sheet laid over the table">
-				Plate thickness ({unitLabel})
-				<input
-					type="number"
-					min="0"
-					step="0.001"
-					value={shown(link.probeSettings.plateThickness)}
-					oninput={(e) => setProbe('plateThickness', e.currentTarget.value)}
-				/>
+				Plate thickness
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						min="0"
+						step="0.001"
+						value={shown(link.probeSettings.plateThickness)}
+						oninput={(e) => setProbe('plateThickness', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label
 				class="field"
 				title="Height above Z0 the tool crosses the table at, clear of the plate"
 			>
-				Travel height ({unitLabel})
-				<input
-					type="number"
-					min="0"
-					step="0.001"
-					value={shown(link.probeSettings.travelHeight)}
-					oninput={(e) => setProbe('travelHeight', e.currentTarget.value)}
-				/>
+				Travel height
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						min="0"
+						step="0.001"
+						value={shown(link.probeSettings.travelHeight)}
+						oninput={(e) => setProbe('travelHeight', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 		</div>
 		{#each settingsErrors as problem (problem)}
@@ -405,10 +415,7 @@
 
 <style>
 	.surface-toggle {
-		justify-content: flex-start;
-		margin-bottom: 10px;
-		padding: 4px 9px;
-		text-transform: none;
+		margin-bottom: 14px;
 	}
 
 	/* A fine grid is wider than the sidebar, so it scrolls within the panel, not the page. */

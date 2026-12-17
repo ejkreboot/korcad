@@ -15,6 +15,7 @@
 	import type { Point } from '$lib/core/geometry/primitives.js';
 	import type { EditorState } from '$lib/editor/state.svelte.js';
 	import type { ToolState } from '$lib/editor/tools.svelte.js';
+	import Icon from '$lib/components/icons/Icon.svelte';
 	import { workspaceUi, type AssemblyDrag } from '$lib/components/workspaces/index.js';
 
 	/**
@@ -89,6 +90,10 @@
 		global: Point;
 		gesture: AssemblyDrag;
 	} | null>(null);
+
+	/** Whether the panel of see-through settings is open, and whether any is in use. */
+	let fading = $state(false);
+	const faded = $derived(tools.fadeOpacity < 1 || (enclosed && tools.enclosureOpacity < 1));
 
 	const readout = $derived(controller?.readout ?? '');
 
@@ -293,7 +298,7 @@
 				// replaced the removed PCFSoftShadowMap; softness is set per light
 				// through `shadow.radius` below.
 				renderer.shadowMap.type = THREE.PCFShadowMap;
-				renderer.setClearColor(0xe9edf1, 1);
+				renderer.setClearColor(0xeff1f4, 1);
 
 				const scene = new THREE.Scene();
 				// Z is up, to match the machine and the 2D editor.
@@ -393,47 +398,22 @@
 	});
 </script>
 
+<svelte:window
+	onpointerdown={(event) => {
+		if (!(event.target as HTMLElement)?.closest('.viewer-controls .menu-host')) fading = false;
+	}}
+	onkeydown={(event) => event.key === 'Escape' && (fading = false)}
+/>
+
 <!-- `canvas-wrap` is the shared editor canvas slot, so the 3D viewer occupies
      exactly the same space as the 2D canvas it replaces. -->
 <div class="canvas-wrap assembly-viewer" bind:this={host}>
 	<canvas bind:this={canvas} aria-label={ui?.canvasLabel ?? '3D assembly'}></canvas>
 
-	<div class="viewer-controls">
-		<label>
-			{ui?.fadeLabel ?? 'Shell'}
-			<select
-				value={tools.fadeOpacity}
-				onchange={(event) => tools.setFadeOpacity(Number(event.currentTarget.value))}
-			>
-				{#each FADE_OPACITIES as option (option.value)}
-					<option value={option.value}>{option.label}</option>
-				{/each}
-			</select>
-		</label>
-		{#if enclosed}
-			<label>
-				{ui?.enclosureLabel ?? 'Enclosure'}
-				<select
-					value={tools.enclosureOpacity}
-					onchange={(event) => tools.setEnclosureOpacity(Number(event.currentTarget.value))}
-				>
-					{#each FADE_OPACITIES as option (option.value)}
-						<option value={option.value}>{option.label}</option>
-					{/each}
-				</select>
-			</label>
-			<button
-				class="button"
-				class:active={tools.enclosureOpen}
-				aria-pressed={tools.enclosureOpen}
-				onclick={() => tools.setEnclosureOpen(!tools.enclosureOpen)}
-			>
-				{ui?.lidLabel ?? 'Open'}
-			</button>
-		{/if}
+	<div class="viewer-controls" role="toolbar" aria-label="3D view">
 		{#if editor.workspace.capabilities.folding}
-			<label class="fold-control">
-				Folded
+			<label class="fold-control" title="Fold the work up, or lay it flat">
+				<span>Folded</span>
 				<input
 					type="range"
 					min="0"
@@ -444,8 +424,65 @@
 					oninput={(event) => tools.setFolded(Number(event.currentTarget.value))}
 				/>
 			</label>
+			<span class="rule" aria-hidden="true"></span>
 		{/if}
-		<button class="button" onclick={fitCamera} disabled={!ready}>Fit view</button>
+		{#if enclosed}
+			<button
+				class="button ghost"
+				class:active={tools.enclosureOpen}
+				aria-pressed={tools.enclosureOpen}
+				onclick={() => tools.setEnclosureOpen(!tools.enclosureOpen)}
+			>
+				{ui?.lidLabel ?? 'Open'}
+			</button>
+		{/if}
+		<div class="menu-host">
+			<button
+				class="button ghost"
+				class:active={faded}
+				aria-haspopup="dialog"
+				aria-expanded={fading}
+				title="See through what is in the way"
+				onclick={() => (fading = !fading)}>See through</button
+			>
+			{#if fading}
+				<div class="menu see-through" role="dialog" aria-label="See through">
+					<label>
+						{ui?.fadeLabel ?? 'Shell'}
+						<select
+							value={tools.fadeOpacity}
+							onchange={(event) => tools.setFadeOpacity(Number(event.currentTarget.value))}
+						>
+							{#each FADE_OPACITIES as option (option.value)}
+								<option value={option.value}>{option.label}</option>
+							{/each}
+						</select>
+					</label>
+					{#if enclosed}
+						<label>
+							{ui?.enclosureLabel ?? 'Enclosure'}
+							<select
+								value={tools.enclosureOpacity}
+								onchange={(event) => tools.setEnclosureOpacity(Number(event.currentTarget.value))}
+							>
+								{#each FADE_OPACITIES as option (option.value)}
+									<option value={option.value}>{option.label}</option>
+								{/each}
+							</select>
+						</label>
+					{/if}
+				</div>
+			{/if}
+		</div>
+		<button
+			class="button icon"
+			aria-label="Fit view"
+			title="Fit view"
+			onclick={fitCamera}
+			disabled={!ready}
+		>
+			<Icon name="fit_screen" size={18} />
+		</button>
 	</div>
 
 	<p class="viewer-readout" aria-live="polite">{failed || readout}</p>
@@ -460,6 +497,7 @@
 	   uses that class's padding as a framing gutter; the 3D view is full-bleed,
 	   so the canvas and the overlays below share one box. */
 	.assembly-viewer {
+		container-type: inline-size;
 		padding: 0;
 		background: var(--canvas);
 	}
@@ -477,64 +515,95 @@
 		touch-action: none;
 	}
 
+	/* One short bar under the model, clear of its readout however narrow the pane gets. */
 	.viewer-controls {
 		position: absolute;
-		top: 12px;
-		right: 12px;
+		bottom: 14px;
+		left: 50%;
 		display: flex;
-		flex-wrap: wrap;
-		justify-content: flex-end;
-		/* Never wider than the pane, so a phone-width viewer still shows the model. */
-		max-width: calc(100% - 24px);
-		gap: 6px 12px;
 		align-items: center;
-		padding: 6px 8px 6px 12px;
-		border-radius: var(--radius-large);
-		background: rgb(255 255 255 / 0.86);
-		box-shadow: 0 1px 2px rgb(20 33 46 / 0.08);
-		color: var(--ink-soft);
-		font-size: 12px;
-		backdrop-filter: blur(10px);
+		gap: 2px;
+		padding: 4px;
+		border-radius: 10px;
+		background: var(--surface);
+		box-shadow: var(--shadow);
+		transform: translateX(-50%);
 	}
 
-	.viewer-controls select,
+	.viewer-controls > .rule {
+		margin: 0 4px;
+	}
+
 	.viewer-controls .button {
-		width: auto;
 		min-height: 28px;
-		padding-block: 2px;
-		font-size: 12px;
+		padding-inline: 10px;
+	}
+
+	.viewer-controls .button.icon {
+		min-width: 30px;
+		padding: 4px;
+	}
+
+	.fold-control {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 0 8px 0 10px;
+		color: var(--ink-soft);
+		font-weight: 500;
 	}
 
 	.fold-control input {
-		width: 96px;
-		min-height: 24px;
-		padding: 0;
-		accent-color: var(--accent);
+		width: 92px;
 	}
 
-	.viewer-controls label {
-		display: flex;
-		gap: 0.35rem;
+	/* Beside the plan on a small screen, or on a phone, the slider speaks for itself. */
+	@container (max-width: 430px) {
+		.fold-control span {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+
+		.fold-control input {
+			width: 72px;
+		}
+	}
+
+	.see-through {
+		top: auto;
+		bottom: calc(100% + 10px);
+		left: 50%;
+		display: grid;
+		gap: 8px;
+		min-width: 216px;
+		padding: 12px;
+		overflow: visible;
+		transform: translateX(-50%);
+	}
+
+	.see-through label {
+		display: grid;
+		grid-template-columns: 1fr 124px;
 		align-items: center;
+		color: var(--ink-soft);
 	}
 
-	/* The readout stays bottom-left and the controls top-right, so the two never
-	   collide however narrow the pane gets. */
 	.viewer-readout,
 	.viewer-loading {
 		position: absolute;
-		left: 0.75rem;
-		bottom: 0.75rem;
-		max-width: calc(100% - 1.5rem);
+		top: 10px;
+		left: 16px;
+		max-width: calc(100% - 32px);
 		margin: 0;
-		padding: 0.3rem 0.55rem;
-		border-radius: var(--radius);
-		background: rgb(255 255 255 / 0.86);
-		color: var(--ink-soft);
+		color: var(--ink-faint);
 		font-size: 12px;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		pointer-events: none;
 	}
 
 	.viewer-loading {

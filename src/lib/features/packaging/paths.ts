@@ -19,11 +19,11 @@ import type { Pocket, Support, TemplatePart } from './types.js';
  * - Pocket features and lock slots are interior holes, cut while the blank is
  *   still held by the sheet. A riser's lock slot is interior even though the
  *   riser owns it, so it is cut before the riser is freed around it.
- * - Everything that frees a support's net — including the deck opening a tray
+ * - Everything that frees a support's net — including the panel opening a tray
  *   drops through — is `part-release`, chained per support.
  * - The outline that frees the blank is `sheet-release`, last of all, and all of
  *   it: a folded perimeter's notched corners too, which are stretches of that
- *   outline, so the tool goes round it once. Only the routed deck perimeter is a
+ *   outline, so the tool goes round it once. Only the routed panel perimeter is a
  *   part outline cut outside the line.
  */
 
@@ -119,8 +119,8 @@ export const sheetReleaseIntent = (sheetId: string): CamIntent => ({
 	chainKey: `${pathGroup(undefined, sheetId)}:exterior`
 });
 
-/** The routed deck: the one packaging part outline, cut outside the line. */
-export const DECK_OUTLINE: CamIntent = {
+/** The routed panel: the one packaging part outline, cut outside the line. */
+export const PANEL_OUTLINE: CamIntent = {
 	offsetSide: 'outside',
 	stage: 'sheet-release',
 	chainKey: null

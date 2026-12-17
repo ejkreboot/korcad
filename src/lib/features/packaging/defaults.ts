@@ -1,11 +1,8 @@
 import type { SideFlags } from '$lib/core/design/types.js';
 import { DEFAULT_BOARD } from './boards.js';
-import type { PackagingData, Pocket, Support } from './types.js';
+import type { Insert, PackagingData, Pocket, Support } from './types.js';
 
 const noSides = (): SideFlags => ({ top: false, right: false, bottom: false, left: false });
-
-/** The id the deck sheet of a new design gets. Only a default, never a rule. */
-export const DEFAULT_DECK_SHEET_ID = 'deck';
 
 /**
  * Room left on each side of an insert in its box. Boxes are made to ±1/8 in, so
@@ -14,16 +11,16 @@ export const DEFAULT_DECK_SHEET_ID = 'deck';
 export const DEFAULT_CLEARANCE = 3.175;
 
 /**
- * Packaging defaults. These values are part of the manufactured result; do not
- * "clean them up" without updated fixtures.
+ * A new insert, cut from `sheetId`. These values are part of the manufactured
+ * result; do not "clean them up" without updated fixtures.
  */
-export function createDefaultPackaging(deckSheetId: string = DEFAULT_DECK_SHEET_ID): PackagingData {
+export function createInsert(sheetId: string): Insert {
 	return {
-		deckSheetId,
-		deckX: 76.2,
-		deckY: 76.2,
-		deckW: 457.2,
-		deckH: 457.2,
+		sheetId,
+		panelX: 76.2,
+		panelY: 76.2,
+		panelW: 457.2,
+		panelH: 457.2,
 		perimeterType: 'folded',
 		perimeterWall: 38.1,
 		perimeterFlange: 12.7,
@@ -35,6 +32,14 @@ export function createDefaultPackaging(deckSheetId: string = DEFAULT_DECK_SHEET_
 		joistDepth: 6.35,
 		joistLockWidth: 25.4,
 		joistSlotClearance: 0.4,
+		enclosure: null
+	};
+}
+
+/** Packaging data with nothing in it yet. A sheet of type `insert` is given its insert as it is added. */
+export function createDefaultPackaging(): PackagingData {
+	return {
+		inserts: [],
 		foldCompensation: 'none',
 		foldRadiusFactor: 1,
 		foldKFactor: 0.5,
@@ -43,7 +48,6 @@ export function createDefaultPackaging(deckSheetId: string = DEFAULT_DECK_SHEET_
 		pockets: [],
 		pocketGroups: [],
 		supports: [],
-		enclosure: null,
 		board: DEFAULT_BOARD,
 		products: [],
 		parts: [],
@@ -68,9 +72,10 @@ export function pocketDefaults(): Pick<
 }
 
 /** Field defaults for a newly drawn pocket, matching the cutout presets. */
-export function createPocket(values: Partial<Pocket> & Pick<Pocket, 'id' | 'name'>): Pocket {
+export function createPocket(
+	values: Partial<Pocket> & Pick<Pocket, 'id' | 'name' | 'host'>
+): Pocket {
 	return {
-		host: { kind: 'deck' },
 		purpose: 'product',
 		shape: 'rectangle',
 		cornerRadius: 6.35,
@@ -95,9 +100,11 @@ export function createPocket(values: Partial<Pocket> & Pick<Pocket, 'id' | 'name
 
 /** Field defaults applied to every support read from a saved file. */
 export function supportDefaults(
-	sheetId: string = DEFAULT_DECK_SHEET_ID
+	insertId: string
 ): Omit<Support, 'id' | 'name' | 'w' | 'd' | 'h' | 'kind' | 'mount'> {
 	return {
+		insertId,
+		productId: null,
 		bottomFlange: true,
 		cornerClosure: 'glue',
 		flange: 12.7,
@@ -108,7 +115,7 @@ export function supportDefaults(
 		pullDiameter: 38.1,
 		pullDepth: 15,
 		pulls: noSides(),
-		sheetId,
+		sheetId: insertId,
 		flatX: 25.4,
 		flatY: 25.4,
 		assemblyX: 0,

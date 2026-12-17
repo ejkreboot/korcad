@@ -28,9 +28,9 @@ async function renderBytes(page: Page): Promise<number> {
 }
 
 /**
- * Draws a recessed tray centred on the deck, which is also the centre of the
+ * Draws a recessed tray centred on the panel, which is also the centre of the
  * sheet. A tray takes its assembly position from where it is drawn — a riser
- * box is instead mounted to the box floor at the deck origin — so this is the
+ * box is instead mounted to the box floor at the panel origin — so this is the
  * support whose position in the 3D view is known from the gesture that made it.
  */
 async function addCentredTray(page: Page): Promise<void> {
@@ -64,17 +64,18 @@ test('renders a non-blank assembly and reports no page errors', async ({ page })
 	expect(failures).toEqual([]);
 });
 
-test('fades the deck without hiding the supports inside it', async ({ page }) => {
+test('fades the panel without hiding the supports inside it', async ({ page }) => {
 	await gotoEditor(page);
 	await addCentredTray(page);
 	await openViewer(page);
 
 	const solid = await renderBytes(page);
+	await page.getByRole('button', { name: 'See through' }).click();
 	await page.locator('.viewer-controls select').selectOption('0.22');
 	const ghosted = await renderBytes(page);
 	expect(ghosted).not.toBe(solid);
 
-	// With the deck hidden the support must still be drawn.
+	// With the panel hidden the support must still be drawn.
 	await page.locator('.viewer-controls select').selectOption('0');
 	expect(await renderBytes(page)).toBeGreaterThan(15_000);
 });
@@ -84,7 +85,7 @@ test('pressing a tray orbits the camera instead of moving the tray', async ({ pa
 	await addCentredTray(page);
 	await openViewer(page);
 
-	// The camera is fitted on the deck centre, so the tray drawn there sits at
+	// The camera is fitted on the panel centre, so the tray drawn there sits at
 	// the centre of the canvas.
 	const box = (await viewer(page).boundingBox())!;
 	const cx = box.x + box.width / 2;

@@ -53,7 +53,7 @@ describe('a stock sheet of any size', () => {
 	});
 
 	it('sizes the exported drawing, with Y measured up from its own bottom', () => {
-		const design = makeDesign({ ...long, deckX: 0, deckY: 0, perimeterType: 'plain' });
+		const design = makeDesign({ ...long, panelX: 0, panelY: 0, perimeterType: 'plain' });
 		const svg = designSvg(allGeometry(design), [], undefined, design.stock);
 		expect(svg).toContain('width="1219.2mm" height="304.8mm"');
 		expect(svg).toContain('304.8');

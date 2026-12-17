@@ -24,11 +24,11 @@ import {
 import type { DesignState } from '$lib/core/design/types.js';
 import { boardLook } from './boards.js';
 import { openingOutline, pocketPanels } from './geometry.js';
-import { deckSurfaceZ, resolveSupportHeights } from './levels.js';
+import { panelSurfaceZ, resolveSupportHeights } from './levels.js';
 import { trayOpeningPath } from './model.js';
 import { supportAssemblyOrigin } from './mounting.js';
 import {
-	DECK_REGION,
+	panelRegion,
 	foldAngle,
 	foldedRegion,
 	outlineOnFace,
@@ -38,8 +38,9 @@ import {
 	regionPockets,
 	type RegionFace
 } from './regions.js';
+import { productColor, standingProducts } from './products.js';
 import type { Pocket, RegionRef, Support } from './types.js';
-import { packagingView, type PackagingView } from './view.js';
+import { insertForSheet, insertSupports, packagingView, type PackagingView } from './view.js';
 
 /**
  * The design made up: every part's panels turned about the folds they are
@@ -146,7 +147,7 @@ function regionParts(
 			? view.supports.find((support) => support.id === ref.supportId)?.sheetId
 			: ref.kind === 'part'
 				? view.parts.find((part) => part.id === ref.partId)?.sheetId
-				: view.deckSheetId;
+				: ref.sheetId;
 	// Every cut on the sheet goes through whatever board it crosses, stock cuts included.
 	const cuts = [
 		...view.pockets.filter((pocket) => pocketSheetId(view, pocket) === sheetId).map(openingOutline),
@@ -155,7 +156,7 @@ function regionParts(
 	const { parts, folds } = foldedParts(
 		folded.panels,
 		folded.transforms,
-		foldAngle(view, regionOwner(view, ref), progress),
+		foldAngle(view, regionOwner(ref), progress),
 		(panel) => {
 			const face = faces.get(panel.id);
 			return face
@@ -163,8 +164,8 @@ function regionParts(
 				: [];
 		},
 		own,
-		// The deck's board stands on its walls; every other panel is centred on its folds.
-		ref.kind === 'deck' ? 0.5 : 0
+		// The panel's board stands on its walls; every other panel is centred on its folds.
+		ref.kind === 'panel' ? 0.5 : 0
 	);
 	if (view.fabricationMode === 'router') return { parts, folds };
 
@@ -218,46 +219,55 @@ function flapsOf(
 }
 
 /**
- * Assembled description of a whole design: the deck with its openings and
- * whatever holds it up, and one group per support placed at its assembly
- * position. `progress` folds them all together, from 0, flat, to 1, made.
+ * What a sheet is about, made up: its insert, when it has one, as the panel with
+ * its openings and whatever holds it up, and one group per support placed at its
+ * assembly position, whichever sheets those are cut from; and beside it the
+ * template parts cut from this sheet. `progress` folds them all together, from
+ * 0, flat, to 1, made.
  */
 export function buildAssembly(
 	source: DesignState,
 	selectedSupportId: string | null = null,
-	progress = 1
+	progress = 1,
+	insertId: string | null = insertForSheet(source, source.activeSheetId)?.sheetId ?? null
 ): Assembly {
 	// Spanning heights are resolved up front so that every part below reads a
 	// concrete `h`, whoever handed us the design.
-	const design = packagingView(resolveSupportHeights(source));
-	const surface = deckSurfaceZ(design);
+	const design = packagingView(resolveSupportHeights(source), insertId);
+	const surface = panelSurfaceZ(design);
 	const thickness = Math.max(MIN_BOARD, design.material);
-	const deck = regionParts(
-		design,
-		DECK_REGION,
-		progress,
-		(panel) => ({ material: panel.hinge ? 'wall' : 'plate', fades: true, thickness }),
-		{ material: 'recess', fades: true, thickness },
-		design.supports
-			.filter((support) => support.kind === 'tray')
-			.map((tray) => trayOpeningPath(tray, design).points)
-	);
-	const groups: AssemblyGroup[] = [
-		{ id: 'deck', draggableId: null, origin: point(0, 0), selected: false, ...deck },
-		...design.supports.map((support) =>
-			supportGroup(support, design, surface, support.id === selectedSupportId, progress)
-		)
-	];
-	if (design.fabricationMode === 'knife') groups.push(...partGroups(design, groups, progress));
+	const supports = insertSupports(design);
+	const groups: AssemblyGroup[] = [];
+	if (insertId) {
+		const panel = regionParts(
+			design,
+			panelRegion(insertId),
+			progress,
+			(panel) => ({ material: panel.hinge ? 'wall' : 'plate', fades: true, thickness }),
+			{ material: 'recess', fades: true, thickness },
+			supports
+				.filter((support) => support.kind === 'tray')
+				.map((tray) => trayOpeningPath(tray, design).points)
+		);
+		groups.push(
+			{ id: 'panel', draggableId: null, origin: point(0, 0), selected: false, ...panel },
+			...supports.map((support) =>
+				supportGroup(support, design, surface, support.id === selectedSupportId, progress)
+			)
+		);
+	}
+	if (design.fabricationMode === 'knife') {
+		groups.push(...partGroups(design, source.activeSheetId, groups, progress));
+	}
 	// Nothing is packed until the insert is made.
 	if (progress === 1) groups.push(...productGroups(design, groups));
-	// Flaps deeper than what holds the deck up reach below the surface it stands on.
+	// Flaps deeper than what holds the panel up reach below the surface it stands on.
 	const lowest = assemblyBounds(groups)?.min.z ?? 0;
 	const floor = lowest < -1e-6 ? lowest : 0;
 	return {
 		groups,
-		extent: { x: 0, y: 0, z: floor, w: design.deckW, d: design.deckH, h: surface - floor },
-		// Supports are dragged across the deck's top face.
+		extent: { x: 0, y: 0, z: floor, w: design.panelW, d: design.panelH, h: surface - floor },
+		// Supports are dragged across the panel's top face.
 		dragPlaneZ: surface,
 		board: boardLook(design.board, design.grainDirection)
 	};
@@ -299,7 +309,7 @@ function supportGroup(
 	});
 	return {
 		id: `riser:${support.id}`,
-		// A tray hangs from its deck opening, which is placed in 2D; dragging it
+		// A tray hangs from its panel opening, which is placed in 2D; dragging it
 		// in 3D only ever moved it by accident.
 		draggableId: support.kind === 'tray' ? null : support.id,
 		origin: supportAssemblyOrigin(support, design.supports),
@@ -309,42 +319,45 @@ function supportGroup(
 	};
 }
 
-/** Every product, standing on the floor in the opening made for it. */
+/** Every product, standing where its opening or tray puts it. */
 function productGroups(design: PackagingView, insert: readonly AssemblyGroup[]): AssemblyGroup[] {
-	const deck = insert.filter((group) => !group.id.startsWith('part:'));
-	const floor = assemblyBounds(deck)?.min.z ?? 0;
-	return design.pockets.flatMap((pocket): AssemblyGroup[] => {
-		const product = design.products.find((item) => item.id === pocket.productId);
-		if (!product || pocket.host.kind !== 'deck') return [];
-		const long = Math.max(product.length, product.width);
-		const short = Math.min(product.length, product.width);
-		const [w, d] = pocket.w >= pocket.h ? [long, short] : [short, long];
-		const origin = point(
-			pocket.x + (pocket.w - w) / 2 - design.deckX,
-			pocket.y + (pocket.h - d) / 2 - design.deckY
-		);
-		const block = { form: 'box', x: 0, y: 0, z: floor, w, d, h: product.height } as const;
-		return [
+	const made = insert.filter((group) => !group.id.startsWith('part:'));
+	const floor = assemblyBounds(made)?.min.z ?? 0;
+	return standingProducts(design, floor).map(({ holderId, product, plan, z }) => ({
+		id: `product:${holderId}`,
+		draggableId: null,
+		origin: point(0, 0),
+		selected: false,
+		parts: [
 			{
-				id: `product:${pocket.id}`,
-				draggableId: null,
-				origin,
-				selected: false,
-				parts: [{ ...block, material: 'product', fades: false, facing: UP }]
+				form: 'sheet',
+				outline: plan,
+				holes: [],
+				frame: {
+					origin: point3(0, 0, z + product.height / 2),
+					u: point3(1, 0, 0),
+					v: point3(0, 1, 0)
+				},
+				thickness: product.height,
+				material: 'product',
+				color: productColor(design.products.indexOf(product)),
+				fades: false,
+				facing: UP
 			}
-		];
-	});
+		]
+	}));
 }
 
 /** Clear floor left between the insert and the parts stood beside it, and between each of them. */
 const PART_GAP = 40;
 
 /**
- * Parts made from templates, each made up and stood on the floor in a row
- * beside the insert, since nothing says where in it they go.
+ * The parts made from templates on one sheet, each made up and stood on the
+ * floor in a row beside the insert, since nothing says where in it they go.
  */
 function partGroups(
 	design: PackagingView,
+	sheetId: string,
 	insert: readonly AssemblyGroup[],
 	progress: number
 ): AssemblyGroup[] {
@@ -353,8 +366,10 @@ function partGroups(
 		fades: false,
 		thickness: Math.max(MIN_BOARD, design.material)
 	};
-	let edge = (assemblyBounds(insert)?.max.x ?? 0) + PART_GAP;
-	return design.parts.flatMap((part): AssemblyGroup[] => {
+	const beside = assemblyBounds(insert);
+	let edge = beside ? beside.max.x + PART_GAP : 0;
+	const onSheet = design.parts.filter((part) => part.sheetId === sheetId);
+	return onSheet.flatMap((part): AssemblyGroup[] => {
 		const ref: RegionRef = { kind: 'part', partId: part.id };
 		const group: AssemblyGroup = {
 			id: `part:${part.id}`,

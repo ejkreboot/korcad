@@ -137,7 +137,7 @@
 			None in the catalog takes this insert, {lengthText(insertSize.x, units)} × {lengthText(
 				insertSize.y,
 				units
-			)} × {lengthText(insertSize.z, units)} folded. Pick a box and size the deck to it, or enter a custom
+			)} × {lengthText(insertSize.z, units)} folded. Pick a box and size the panel to it, or enter a custom
 			size.
 		</p>
 	{/if}
@@ -146,34 +146,40 @@
 		{#if box.model === null}
 			<div class="form-grid spaced">
 				<label class="field">
-					Inside length ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						min="0"
-						value={display(box.length, units)}
-						oninput={(event) => setLength('length', event.currentTarget.value)}
-					/>
+					Inside length
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							min="0"
+							value={display(box.length, units)}
+							oninput={(event) => setLength('length', event.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Inside width ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						min="0"
-						value={display(box.width, units)}
-						oninput={(event) => setLength('width', event.currentTarget.value)}
-					/>
+					Inside width
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							min="0"
+							value={display(box.width, units)}
+							oninput={(event) => setLength('width', event.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Inside height ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						min="0"
-						value={display(box.height, units)}
-						oninput={(event) => setLength('height', event.currentTarget.value)}
-					/>
+					Inside height
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							min="0"
+							value={display(box.height, units)}
+							oninput={(event) => setLength('height', event.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
 					Closes with
@@ -201,14 +207,16 @@
 
 		<div class="form-grid spaced">
 			<label class="field">
-				Clearance each side ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					min="0"
-					value={display(box.clearance, units)}
-					oninput={(event) => setLength('clearance', event.currentTarget.value)}
-				/>
+				Clearance each side
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						min="0"
+						value={display(box.clearance, units)}
+						oninput={(event) => setLength('clearance', event.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
 				Length runs
@@ -217,8 +225,8 @@
 					onchange={(event) =>
 						change({ lengthAxis: event.currentTarget.value === 'y' ? 'y' : 'x' })}
 				>
-					<option value="x">Across the deck</option>
-					<option value="y">Up the deck</option>
+					<option value="x">Across the panel</option>
+					<option value="y">Up the panel</option>
 				</select>
 			</label>
 		</div>
@@ -244,7 +252,9 @@
 		{/if}
 
 		<div class="actions">
-			<button class="button" onclick={() => actions.sizeDeckToEnclosure()}>Size deck to box</button>
+			<button class="button" onclick={() => actions.sizePanelToEnclosure()}
+				>Size panel to box</button
+			>
 			<button
 				class="button"
 				disabled={actions.view.fabricationMode === 'router'}
@@ -333,6 +343,7 @@
 
 	.fit dd {
 		margin: 2px 0 0;
-		font: 12px var(--mono);
+		font-weight: 500;
+		font-variant-numeric: tabular-nums;
 	}
 </style>

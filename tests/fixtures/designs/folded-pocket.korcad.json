@@ -1,6 +1,6 @@
 {
   "format": "korcad-design",
-  "version": 10,
+  "version": 11,
   "savedAt": "2026-01-01T00:00:00.000Z",
   "design": {
     "name": "",
@@ -46,33 +46,39 @@
         "id": "deck",
         "name": "Deck",
         "workspace": "packaging",
+        "type": "insert",
         "machineProfileId": "default"
       }
     ],
     "activeSheetId": "deck",
     "workspaces": {
       "packaging": {
-        "deckSheetId": "deck",
-        "deckX": 76.2,
-        "deckY": 76.2,
-        "deckW": 457.2,
-        "deckH": 457.2,
-        "perimeterType": "folded",
-        "perimeterWall": 38.1,
-        "perimeterFlange": 12.7,
-        "perimeterRelief": 3.5,
-        "perimeterSides": {
-          "top": true,
-          "right": true,
-          "bottom": true,
-          "left": true
-        },
-        "joistAxis": "vertical",
-        "joistFolds": 4,
-        "joistHeight": 12.7,
-        "joistDepth": 6.35,
-        "joistLockWidth": 25.4,
-        "joistSlotClearance": 0.4,
+        "inserts": [
+          {
+            "sheetId": "deck",
+            "panelX": 76.2,
+            "panelY": 76.2,
+            "panelW": 457.2,
+            "panelH": 457.2,
+            "perimeterType": "folded",
+            "perimeterWall": 38.1,
+            "perimeterFlange": 12.7,
+            "perimeterRelief": 3.5,
+            "perimeterSides": {
+              "top": true,
+              "right": true,
+              "bottom": true,
+              "left": true
+            },
+            "joistAxis": "vertical",
+            "joistFolds": 4,
+            "joistHeight": 12.7,
+            "joistDepth": 6.35,
+            "joistLockWidth": 25.4,
+            "joistSlotClearance": 0.4,
+            "enclosure": null
+          }
+        ],
         "foldCompensation": "none",
         "foldRadiusFactor": 1,
         "foldKFactor": 0.5,
@@ -80,9 +86,6 @@
         "foldDirections": {},
         "pockets": [
           {
-            "host": {
-              "kind": "deck"
-            },
             "purpose": "product",
             "shape": "rectangle",
             "cornerRadius": 6.35,
@@ -111,13 +114,16 @@
               "bottom": true,
               "left": true
             },
+            "host": {
+              "kind": "panel",
+              "sheetId": "deck"
+            },
             "id": "pocket-1",
             "name": "Folded pocket 1"
           }
         ],
         "pocketGroups": [],
         "supports": [],
-        "enclosure": null,
         "board": {
           "type": "b-flute",
           "outside": "#b99b70",

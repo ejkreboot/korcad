@@ -25,7 +25,7 @@ export type WorkspaceId = keyof WorkspaceDataMap & string;
 
 /**
  * Each workspace's data, present only for workspaces the document actually
- * uses — a document with no packaging sheet carries no deck.
+ * uses — a document with no packaging sheet carries no panel.
  */
 export type WorkspaceData = { readonly [K in WorkspaceId]?: WorkspaceDataMap[K] };
 

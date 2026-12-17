@@ -30,7 +30,7 @@ export type OffsetSide = 'outside' | 'inside' | 'on';
  * CAM reads this and nothing else about what a path *means*: no role strings,
  * no owner ids, no feature vocabulary. A workspace that draws a path has to say
  * what it is for, which is what lets a generic outer profile and a packaging
- * deck perimeter be cut on the outside of the line without CAM knowing either
+ * panel perimeter be cut on the outside of the line without CAM knowing either
  * concept.
  */
 export type CamIntent = {
@@ -181,7 +181,7 @@ export type SheetSize = Pick<StockSettings, 'sheetWidth' | 'sheetHeight'>;
 
 /**
  * The stock every sheet is cut from, and how the operator measures it. Shared
- * by every workspace: a Flat Parts sheet and a packaging deck are both sheets of
+ * by every workspace: a Flat Parts sheet and a packaging panel are both sheets of
  * this board.
  */
 export type StockSettings = {
@@ -211,6 +211,8 @@ export type Sheet = {
 	readonly name: string;
 	/** Which workspace's tools, entities, and rules apply to this sheet. */
 	readonly workspace: WorkspaceId;
+	/** What the sheet is for: the id of one of its workspace's sheet types. */
+	readonly type: string;
 	/** References `DesignState.machineProfiles`; normalization repairs a dangling id. */
 	readonly machineProfileId: string;
 };

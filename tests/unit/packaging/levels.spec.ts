@@ -5,7 +5,6 @@ import {
 	createDefaultMachineProfile
 } from '$lib/core/design/defaults.js';
 import { supportDefaults } from '$lib/features/packaging/defaults.js';
-import { createDefaultDesign } from '$lib/features/document.js';
 import type { DesignState } from '$lib/core/design/types.js';
 import type { Support } from '$lib/features/packaging/types.js';
 import { allGeometry } from '$lib/features/packaging/model.js';
@@ -16,15 +15,16 @@ import {
 	supportUnderPoint
 } from '$lib/features/packaging/anchoring.js';
 import {
-	canSpanToDeck,
-	deckSurfaceZ,
-	deckUndersideZ,
+	canSpanToPanel,
+	panelSurfaceZ,
+	panelUndersideZ,
 	resolveSupportHeight,
 	resolveSupportHeights,
 	sitsInsideBox,
 	supportTopZ
 } from '$lib/features/packaging/levels.js';
 import {
+	baseDesign,
 	view,
 	withMachine,
 	patchDesign,
@@ -38,7 +38,7 @@ import { messages } from '../../support/diagnostics.js';
 const problems = (document: DesignState) => messages(validate(document));
 
 const riser = (overrides: Partial<Support> = {}): Support => ({
-	...supportDefaults(),
+	...supportDefaults('deck'),
 	kind: 'riser',
 	id: 'r1',
 	name: 'Riser 1',
@@ -50,9 +50,9 @@ const riser = (overrides: Partial<Support> = {}): Support => ({
 	...overrides
 });
 
-/** A folded-perimeter deck 40mm up on 2mm board: cavity 40, top face 42. */
+/** A folded-perimeter panel 40mm up on 2mm board: cavity 40, top face 42. */
 const design = (overrides: DesignPatch = {}): DesignState =>
-	patchDesign(createDefaultDesign(), {
+	patchDesign(baseDesign(), {
 		perimeterType: 'folded',
 		perimeterWall: 40,
 		material: 2,
@@ -60,11 +60,11 @@ const design = (overrides: DesignPatch = {}): DesignState =>
 	});
 
 describe('spanning heights', () => {
-	it('fills the cavity from the box floor up to the deck underside', () => {
+	it('fills the cavity from the box floor up to the panel underside', () => {
 		const spanning = riser({ heightMode: 'span', h: 999 });
 		const base = design({ supports: [spanning] });
-		expect(deckUndersideZ(view(base))).toBe(40);
-		expect(deckSurfaceZ(view(base))).toBe(42);
+		expect(panelUndersideZ(view(base))).toBe(40);
+		expect(panelSurfaceZ(view(base))).toBe(42);
 		expect(resolveSupportHeight(spanning, view(base))).toBe(40);
 	});
 
@@ -94,7 +94,7 @@ describe('spanning heights', () => {
 		});
 		const stacked = design({ supports: [lower, upper] });
 		expect(resolveSupportHeight(upper, view(stacked))).toBe(28);
-		// The stack still reaches the deck exactly.
+		// The stack still reaches the panel exactly.
 		expect(supportTopZ(upper, view(stacked))).toBe(40);
 	});
 
@@ -103,39 +103,39 @@ describe('spanning heights', () => {
 		expect(resolveSupportHeight(fixed, view(design({ supports: [fixed] })))).toBe(17);
 	});
 
-	it('clamps to zero rather than going negative above the deck', () => {
-		const impossible = riser({ heightMode: 'span', mount: { anchor: 'deck-top', offset: 0 } });
+	it('clamps to zero rather than going negative above the panel', () => {
+		const impossible = riser({ heightMode: 'span', mount: { anchor: 'panel-top', offset: 0 } });
 		expect(resolveSupportHeight(impossible, view(design({ supports: [impossible] })))).toBe(0);
 	});
 
-	it('offers a span only from a surface that has the deck above it', () => {
+	it('offers a span only from a surface that has the panel above it', () => {
 		const from = (mount: Support['mount'], extra: Support[] = []) => {
 			const support = riser({ mount });
-			return canSpanToDeck(support, view(design({ supports: [support, ...extra] })));
+			return canSpanToPanel(support, view(design({ supports: [support, ...extra] })));
 		};
 		expect(from({ anchor: 'box-floor', offset: 0 })).toBe(true);
-		expect(from({ anchor: 'deck-top', offset: 0 })).toBe(false);
-		expect(from({ anchor: 'deck-underside', offset: 0 })).toBe(false);
-		// An anchor pushed up to the deck itself has nothing left to fill.
+		expect(from({ anchor: 'panel-top', offset: 0 })).toBe(false);
+		expect(from({ anchor: 'panel-underside', offset: 0 })).toBe(false);
+		// An anchor pushed up to the panel itself has nothing left to fill.
 		expect(from({ anchor: 'box-floor', offset: 40 })).toBe(false);
 	});
 
 	it('judges a stack by where its host actually sits, not by the kind of anchor', () => {
 		const inside = riser({ id: 'inside', h: 10 });
-		const onDeck = riser({ id: 'on-deck', h: 10, mount: { anchor: 'deck-top', offset: 0 } });
+		const onPanel = riser({ id: 'on-panel', h: 10, mount: { anchor: 'panel-top', offset: 0 } });
 		const stackedOn = (hostId: string) =>
 			riser({ id: 'stacked', mount: { anchor: 'support-top', supportId: hostId, offset: 0 } });
 		expect(
-			canSpanToDeck(
+			canSpanToPanel(
 				stackedOn('inside'),
-				view(design({ supports: [inside, onDeck, stackedOn('inside')] }))
+				view(design({ supports: [inside, onPanel, stackedOn('inside')] }))
 			)
 		).toBe(true);
-		// Standing on a step that is on top of the deck leaves no gap above.
+		// Standing on a step that is on top of the panel leaves no gap above.
 		expect(
-			canSpanToDeck(
-				stackedOn('on-deck'),
-				view(design({ supports: [inside, onDeck, stackedOn('on-deck')] }))
+			canSpanToPanel(
+				stackedOn('on-panel'),
+				view(design({ supports: [inside, onPanel, stackedOn('on-panel')] }))
 			)
 		).toBe(false);
 	});
@@ -177,25 +177,25 @@ describe('resolveSupportHeights', () => {
 });
 
 describe('what is inside the box', () => {
-	it('counts floor and deck-underside mounts as inside', () => {
+	it('counts floor and panel-underside mounts as inside', () => {
 		const floor = riser();
-		const hanging = riser({ mount: { anchor: 'deck-underside', offset: 0 } });
+		const hanging = riser({ mount: { anchor: 'panel-underside', offset: 0 } });
 		expect(sitsInsideBox(floor, [floor])).toBe(true);
 		expect(sitsInsideBox(hanging, [hanging])).toBe(true);
 	});
 
-	it('counts a step on the deck as outside', () => {
-		const step = riser({ mount: { anchor: 'deck-top', offset: 0 } });
+	it('counts a step on the panel as outside', () => {
+		const step = riser({ mount: { anchor: 'panel-top', offset: 0 } });
 		expect(sitsInsideBox(step, [step])).toBe(false);
 	});
 
 	it('follows a stack to the base it stands on', () => {
-		const onDeck = riser({ id: 'base', mount: { anchor: 'deck-top', offset: 0 } });
+		const onPanel = riser({ id: 'base', mount: { anchor: 'panel-top', offset: 0 } });
 		const stacked = riser({
 			id: 'stacked',
 			mount: { anchor: 'support-top', supportId: 'base', offset: 0 }
 		});
-		expect(sitsInsideBox(stacked, [onDeck, stacked])).toBe(false);
+		expect(sitsInsideBox(stacked, [onPanel, stacked])).toBe(false);
 	});
 });
 
@@ -221,17 +221,17 @@ describe('dropping a support', () => {
 	});
 
 	it('falls back to the base its stack stood on when dragged clear', () => {
-		const onDeck = riser({ id: 'host', mount: { anchor: 'deck-top', offset: 0 } });
+		const onPanel = riser({ id: 'host', mount: { anchor: 'panel-top', offset: 0 } });
 		const stacked = riser({
 			id: 'stacked',
 			w: 20,
 			d: 20,
 			mount: { anchor: 'support-top', supportId: 'host', offset: 0 }
 		});
-		const base = design({ supports: [onDeck, stacked] });
+		const base = design({ supports: [onPanel, stacked] });
 		// Dragged well clear of the host it was standing on.
 		const drop = resolveDrop(stacked, 300, 300, dragView(base));
-		expect(drop.mount).toEqual({ anchor: 'deck-top', offset: 0 });
+		expect(drop.mount).toEqual({ anchor: 'panel-top', offset: 0 });
 	});
 
 	it('clamps the placement to the surface it landed on', () => {
@@ -249,11 +249,11 @@ describe('dropping a support', () => {
 		const tray = riser({
 			id: 'tray',
 			kind: 'tray',
-			mount: { anchor: 'deck-underside', offset: 0 }
+			mount: { anchor: 'panel-underside', offset: 0 }
 		});
 		const base = design({ supports: [lower, tray] });
 		const drop = resolveDrop(tray, 80, 60, dragView(base));
-		expect(drop.mount).toEqual({ anchor: 'deck-underside', offset: 0 });
+		expect(drop.mount).toEqual({ anchor: 'panel-underside', offset: 0 });
 	});
 
 	it('refuses a stack that would make a cycle', () => {
@@ -283,16 +283,16 @@ describe('dropping a support', () => {
 
 	it('turns a span into a fixed height when it lands where it cannot span', () => {
 		const spanning = riser({ id: 'step', w: 20, d: 20, heightMode: 'span', h: 40 });
-		const onDeck = riser({
+		const onPanel = riser({
 			id: 'host',
 			w: 120,
 			d: 100,
 			assemblyX: 40,
 			assemblyY: 30,
-			mount: { anchor: 'deck-top', offset: 0 }
+			mount: { anchor: 'panel-top', offset: 0 }
 		});
-		const base = design({ supports: [onDeck, spanning] });
-		// Dropped onto a step standing on the deck: nothing above it to reach, so
+		const base = design({ supports: [onPanel, spanning] });
+		// Dropped onto a step standing on the panel: nothing above it to reach, so
 		// the derived height becomes the height it was already showing.
 		const drop = resolveDrop(spanning, 90, 70, dragView(base));
 		expect(drop.mount).toEqual({ anchor: 'support-top', supportId: 'host', offset: 0 });
@@ -328,22 +328,23 @@ describe('vertical validation', () => {
 				sheets: [
 					{
 						id: 'deck',
-						name: 'Deck',
+						name: 'Panel',
 						workspace: 'packaging',
+						type: 'insert',
 						machineProfileId: DEFAULT_MACHINE_PROFILE_ID
 					}
 				]
 			})
 		);
 
-	it('accepts a spanning riser, which meets the deck by construction', () => {
+	it('accepts a spanning riser, which meets the panel by construction', () => {
 		const spanning = riser({ heightMode: 'span', h: 40, flatX: 500, flatY: 500 });
 		expect(withRisers(spanning)).not.toContain(
-			'Riser 1: spanning height leaves no room below the top deck'
+			'Riser 1: spanning height leaves no room below the top panel'
 		);
 	});
 
-	it('rejects a spanning height with no room left under the deck', () => {
+	it('rejects a spanning height with no room left under the panel', () => {
 		const squeezed = riser({
 			heightMode: 'span',
 			h: 0,
@@ -352,49 +353,49 @@ describe('vertical validation', () => {
 			mount: { anchor: 'box-floor', offset: 40 }
 		});
 		expect(withRisers(squeezed)).toContain(
-			'Riser 1: spanning height leaves no room below the top deck'
+			'Riser 1: spanning height leaves no room below the top panel'
 		);
 	});
 
-	it('rejects a span measured from a surface with no deck above it', () => {
+	it('rejects a span measured from a surface with no panel above it', () => {
 		const wrongWay = riser({
 			heightMode: 'span',
 			flatX: 500,
 			flatY: 500,
-			mount: { anchor: 'deck-top', offset: 0 }
+			mount: { anchor: 'panel-top', offset: 0 }
 		});
 		expect(withRisers(wrongWay)).toContain(
-			'Riser 1: spanning height leaves no room below the top deck'
+			'Riser 1: spanning height leaves no room below the top panel'
 		);
 	});
 
-	it('rejects a fixed height taller than the space under the deck', () => {
+	it('rejects a fixed height taller than the space under the panel', () => {
 		const tooTall = riser({ h: 60, flatX: 500, flatY: 500 });
 		expect(withRisers(tooTall)).toContain(
-			'Riser 1: stands taller than the space under the top deck'
+			'Riser 1: stands taller than the space under the top panel'
 		);
 	});
 
 	it('allows assembly slop rather than flagging a fraction of a millimetre', () => {
 		const barely = riser({ h: 40.3, flatX: 500, flatY: 500 });
 		expect(withRisers(barely)).not.toContain(
-			'Riser 1: stands taller than the space under the top deck'
+			'Riser 1: stands taller than the space under the top panel'
 		);
 	});
 
-	it('does not measure a step on the deck against the deck', () => {
+	it('does not measure a step on the panel against the panel', () => {
 		const step = riser({
 			h: 60,
 			flatX: 500,
 			flatY: 500,
-			mount: { anchor: 'deck-top', offset: 0 }
+			mount: { anchor: 'panel-top', offset: 0 }
 		});
 		expect(withRisers(step)).not.toContain(
-			'Riser 1: stands taller than the space under the top deck'
+			'Riser 1: stands taller than the space under the top panel'
 		);
 	});
 
-	it('reports a stack that together overshoots the deck', () => {
+	it('reports a stack that together overshoots the panel', () => {
 		const lower = riser({ id: 'lower', name: 'Lower', h: 30, flatX: 500, flatY: 500 });
 		const upper = riser({
 			id: 'upper',
@@ -405,7 +406,7 @@ describe('vertical validation', () => {
 			mount: { anchor: 'support-top', supportId: 'lower', offset: 0 }
 		});
 		expect(withRisers(lower, upper)).toContain(
-			'Upper: stands taller than the space under the top deck'
+			'Upper: stands taller than the space under the top panel'
 		);
 	});
 });
@@ -418,8 +419,20 @@ describe('machine profiles across a packaging job', () => {
 				{ ...createDefaultMachineProfile('router', 'Router'), fabricationMode: 'router' }
 			],
 			sheets: [
-				{ id: 'deck', name: 'Deck', workspace: 'packaging', machineProfileId: 'knife' },
-				{ id: 'parts', name: 'Parts 1', workspace: 'packaging', machineProfileId: 'knife' }
+				{
+					id: 'deck',
+					name: 'Panel',
+					workspace: 'packaging',
+					type: 'insert',
+					machineProfileId: 'knife'
+				},
+				{
+					id: 'parts',
+					name: 'Parts 1',
+					workspace: 'packaging',
+					type: 'parts',
+					machineProfileId: 'knife'
+				}
 			],
 			supports: [riser({ id: 'r1', sheetId: 'parts', flatX: 300, flatY: 300 })]
 		});
@@ -430,7 +443,7 @@ describe('machine profiles across a packaging job', () => {
 		);
 	});
 
-	it('rejects a deck creased on a knife and a net released on a router', () => {
+	it('rejects a panel creased on a knife and a net released on a router', () => {
 		// The two halves would not assemble, and neither sheet reveals it alone.
 		const mixed = twoSheets();
 		expect(
@@ -450,7 +463,13 @@ describe('machine profiles across a packaging job', () => {
 				...mixed,
 				sheets: [
 					...mixed.sheets,
-					{ id: 'spare', name: 'Spare', workspace: 'packaging', machineProfileId: 'router' }
+					{
+						id: 'spare',
+						name: 'Spare',
+						workspace: 'packaging',
+						type: 'parts',
+						machineProfileId: 'router'
+					}
 				]
 			})
 		).not.toContain('Sheets of one insert must all be cut with the same fabrication mode');

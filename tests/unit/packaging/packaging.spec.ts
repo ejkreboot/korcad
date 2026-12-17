@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { packagingData } from '$lib/features/packaging/view.js';
 import { DEFAULT_MACHINE_PROFILE_ID } from '$lib/core/design/defaults.js';
-import { createPocket, supportDefaults } from '$lib/features/packaging/defaults.js';
-import { createDefaultDesign } from '$lib/features/document.js';
+import { supportDefaults } from '$lib/features/packaging/defaults.js';
 import type { DesignState } from '$lib/core/design/types.js';
 import type { Support } from '$lib/features/packaging/types.js';
 import { pathOperation } from '$lib/core/cam/gcode.js';
@@ -16,11 +14,18 @@ import {
 import { exteriorPaths, perimeterExtents } from '$lib/features/packaging/perimeter.js';
 import { riserPaths, trayPaths, trayPullWidthAtMouth } from '$lib/features/packaging/supports.js';
 import { validate } from '$lib/features/packaging/validation.js';
-import { view, withMachine, patchDesign } from '../../support/designs.js';
+import {
+	baseDesign,
+	createPocket,
+	view,
+	withMachine,
+	patchDesign,
+	flatData
+} from '../../support/designs.js';
 import { messages } from '../../support/diagnostics.js';
 
 const tray = (overrides: Partial<Support> = {}): Support => ({
-	...supportDefaults(),
+	...supportDefaults('deck'),
 	kind: 'tray',
 	id: 'tray',
 	name: 'Tablet tray',
@@ -36,23 +41,25 @@ const tray = (overrides: Partial<Support> = {}): Support => ({
 	flatY: 100,
 	assemblyX: 40,
 	assemblyY: 50,
-	mount: { anchor: 'deck-underside', offset: 0 },
+	mount: { anchor: 'panel-underside', offset: 0 },
 	...overrides
 });
 
 const withTray = (overrides: Partial<Support> = {}): DesignState =>
-	patchDesign(createDefaultDesign(), {
+	patchDesign(baseDesign(), {
 		sheets: [
 			{
 				id: 'deck',
-				name: 'Deck',
+				name: 'Panel',
 				workspace: 'packaging',
+				type: 'insert',
 				machineProfileId: DEFAULT_MACHINE_PROFILE_ID
 			},
 			{
 				id: 'parts',
 				name: 'Parts 1',
 				workspace: 'packaging',
+				type: 'parts',
 				machineProfileId: DEFAULT_MACHINE_PROFILE_ID
 			}
 		],
@@ -60,14 +67,14 @@ const withTray = (overrides: Partial<Support> = {}): DesignState =>
 	});
 
 describe('folds', () => {
-	const design = createDefaultDesign();
+	const design = baseDesign();
 
 	it('defaults perimeter folds down and honors a saved override', () => {
-		expect(assemblyFoldSign('sheet:deck', 'perimeter-deck-fold', view(design))).toBe(-1);
+		expect(assemblyFoldSign('sheet:deck', 'perimeter-fold', view(design))).toBe(-1);
 		const flipped = patchDesign(design, {
-			foldDirections: { 'sheet:deck:perimeter-deck-fold': 'up' as const }
+			foldDirections: { 'sheet:deck:perimeter-fold': 'up' as const }
 		});
-		expect(assemblyFoldSign('sheet:deck', 'perimeter-deck-fold', view(flipped))).toBe(1);
+		expect(assemblyFoldSign('sheet:deck', 'perimeter-fold', view(flipped))).toBe(1);
 	});
 
 	it('defaults a tray wall fold up, because the wall rises out of the sheet', () => {
@@ -78,9 +85,9 @@ describe('folds', () => {
 describe('recessed tray', () => {
 	const design = withTray();
 
-	it('creates one linked deck opening and a four-walled tapered net', () => {
-		const deck = allGeometry(design);
-		expect(deck.paths.filter((path) => path.role === 'tray-opening')).toHaveLength(1);
+	it('creates one linked panel opening and a four-walled tapered net', () => {
+		const panel = allGeometry(design);
+		expect(panel.paths.filter((path) => path.role === 'tray-opening')).toHaveLength(1);
 
 		const parts = allGeometry({ ...design, activeSheetId: 'parts' });
 		expect(parts.paths.filter((path) => path.role === 'tray-wall-fold')).toHaveLength(4);
@@ -93,19 +100,19 @@ describe('recessed tray', () => {
 		expect(validate(design)).toEqual([]);
 	});
 
-	it('links the deck opening, wall recess and split flange for a finger pull', () => {
+	it('links the panel opening, wall recess and split flange for a finger pull', () => {
 		const pulled = withTray({
 			pulls: { top: false, right: false, bottom: true, left: false },
 			pullDiameter: 38.1,
 			pullDepth: 15
 		});
-		const support = packagingData(pulled).supports[0]!;
+		const support = flatData(pulled).supports[0]!;
 		expect(trayPullWidthAtMouth(support)).toBeGreaterThan(0);
 
 		const opening = trayOpeningPath(support, view(pulled));
 		expect(opening.points.length).toBeGreaterThan(4);
 		expect(Math.min(...opening.points.map((p) => p.y))).toBeLessThan(
-			packagingData(pulled).deckY + support.assemblyY
+			flatData(pulled).panelY + support.assemblyY
 		);
 
 		const flat = annotateFoldPaths(trayPaths(support, view(pulled)), view(pulled, 'parts'));
@@ -118,7 +125,7 @@ describe('recessed tray', () => {
 
 describe('platform', () => {
 	const platform: Support = {
-		...supportDefaults(),
+		...supportDefaults('deck'),
 		kind: 'platform',
 		id: 'step',
 		name: 'Step',
@@ -132,11 +139,11 @@ describe('platform', () => {
 		flatY: 400,
 		assemblyX: 20,
 		assemblyY: 20,
-		mount: { anchor: 'deck-top', offset: 0 }
+		mount: { anchor: 'panel-top', offset: 0 }
 	};
 
 	it('keeps its glue flanges as down folds even when overridden', () => {
-		const design: DesignState = patchDesign(createDefaultDesign(), {
+		const design: DesignState = patchDesign(baseDesign(), {
 			supports: [platform],
 			foldDirections: { 'riser:step:riser-bottom-flange-fold': 'up' }
 		});
@@ -154,7 +161,7 @@ describe('platform', () => {
 
 describe('edge joists', () => {
 	const base = (): DesignState =>
-		patchDesign(createDefaultDesign(), {
+		patchDesign(baseDesign(), {
 			perimeterType: 'joist',
 			joistAxis: 'vertical',
 			joistHeight: 12.7,
@@ -221,7 +228,7 @@ describe('edge joists', () => {
 describe('dependency stages', () => {
 	it('cuts scores, internal slots, riser outlines, then the exterior', () => {
 		const riser: Support = {
-			...supportDefaults(),
+			...supportDefaults('deck'),
 			kind: 'riser',
 			id: 'r',
 			name: 'Riser',
@@ -236,7 +243,7 @@ describe('dependency stages', () => {
 			cornerClosure: 'lock',
 			mount: { anchor: 'box-floor', offset: 0 }
 		};
-		const design: DesignState = patchDesign(createDefaultDesign(), { supports: [riser] });
+		const design: DesignState = patchDesign(baseDesign(), { supports: [riser] });
 		const paths = [...riserPaths(riser, view(design)), ...exteriorPaths(view(design)).paths];
 		const ordered = plannedToolpaths(paths, view(design)).paths;
 
@@ -257,7 +264,7 @@ describe('dependency stages', () => {
 
 describe('pockets', () => {
 	it('emits a folded pocket with relief slots and one fold per wall and flange', () => {
-		const design: DesignState = patchDesign(createDefaultDesign(), {
+		const design: DesignState = patchDesign(baseDesign(), {
 			pockets: [
 				createPocket({
 					id: 'p',
@@ -280,7 +287,7 @@ describe('pockets', () => {
 	});
 
 	it('emits a single through cut for a non-rectangular cutout', () => {
-		const design: DesignState = patchDesign(createDefaultDesign(), {
+		const design: DesignState = patchDesign(baseDesign(), {
 			pockets: [
 				createPocket({ id: 'e', name: 'Lens', shape: 'ellipse', x: 200, y: 200, w: 80, h: 60 })
 			]
@@ -294,7 +301,7 @@ describe('pockets', () => {
 	});
 
 	it('rejects a pocket whose walls consume the whole opening', () => {
-		const design: DesignState = patchDesign(createDefaultDesign(), {
+		const design: DesignState = patchDesign(baseDesign(), {
 			pockets: [
 				createPocket({
 					id: 'p',
@@ -315,7 +322,7 @@ describe('pockets', () => {
 	it('rejects overlapping pockets', () => {
 		const at = (id: string, name: string, x: number) =>
 			createPocket({ id, name, x, y: 200, w: 100, h: 80 });
-		const design: DesignState = patchDesign(createDefaultDesign(), {
+		const design: DesignState = patchDesign(baseDesign(), {
 			pockets: [at('a', 'A', 200), at('b', 'B', 250)]
 		});
 		expect(messages(validate(design))).toContain('A overlaps B');
@@ -323,20 +330,20 @@ describe('pockets', () => {
 });
 
 describe('router mode', () => {
-	it('cuts openings and the deck perimeter only, with no folds', () => {
+	it('cuts openings and the panel perimeter only, with no folds', () => {
 		const design = withMachine(
-			patchDesign(createDefaultDesign(), {
+			patchDesign(baseDesign(), {
 				pockets: [createPocket({ id: 'p', name: 'Opening', x: 200, y: 200, w: 100, h: 80 })]
 			}),
 			{ fabricationMode: 'router' }
 		);
 		const geometry = allGeometry(design);
 		expect(geometry.paths.every((path) => path.type === 'cut')).toBe(true);
-		expect(geometry.paths.filter((path) => path.role === 'router-deck-perimeter')).toHaveLength(1);
+		expect(geometry.paths.filter((path) => path.role === 'router-perimeter')).toHaveLength(1);
 		expect(geometry.tabs).toHaveLength(0);
 	});
 
-	it('produces nothing on a non-deck sheet', () => {
+	it('produces nothing on a non-insert sheet', () => {
 		const design = withMachine(
 			{ ...withTray(), activeSheetId: 'parts' },
 			{

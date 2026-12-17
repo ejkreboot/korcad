@@ -3,8 +3,8 @@ import type { Point } from '$lib/core/geometry/primitives.js';
 import type { EntityGroup, FoldDirection, Side, SideFlags } from '$lib/core/design/types.js';
 
 /**
- * The packaging workspace's vocabulary: a folded deck with a perimeter, the
- * openings cut into it, and the supports folded up underneath it.
+ * The packaging workspace's vocabulary: inserts, each a panel stood on folded
+ * edges with openings cut into it, and the supports folded up underneath.
  *
  * None of this is known to `core`. The document reaches it through
  * `WorkspaceDataMap`, which this module augments at the bottom.
@@ -24,13 +24,20 @@ export type PocketPurpose =
 	'product' | 'rounded' | 'ellipse' | 'slot' | 'cable' | 'registration' | 'imported';
 
 /**
- * What an opening is cut into: the deck blank, one support's net, or the bare
+ * What a packaging sheet is for, which decides what the 3D view makes up while
+ * it is shown: an insert with everything that goes with it, wherever that is
+ * cut; the trays, risers, and loose parts of an insert; or a box on its own.
+ */
+export type PackagingSheetType = 'insert' | 'parts' | 'box';
+
+/**
+ * What an opening is cut into: an insert's panel, one support's net, or the bare
  * stock of a sheet. An opening keeps sheet coordinates. One lying wholly on a
  * part belongs to it and moves with it; anything else — clear of every part, or
  * straddling one — is just a path cut out of its sheet, and stays put.
  */
 export type RegionRef =
-	| { readonly kind: 'deck' }
+	| { readonly kind: 'panel'; readonly sheetId: string }
 	| { readonly kind: 'support'; readonly supportId: string }
 	| { readonly kind: 'part'; readonly partId: string }
 	| { readonly kind: 'stock'; readonly sheetId: string };
@@ -70,16 +77,16 @@ export type CornerClosure = 'glue' | 'lock';
 /**
  * The surface a support is built from. Every anchor names a real surface in the
  * assembly rather than a bare Z height, so raising the perimeter wall moves
- * everything anchored to the deck with it.
+ * everything anchored to the panel with it.
  */
-export type SupportAnchor = 'box-floor' | 'deck-top' | 'deck-underside' | 'support-top';
+export type SupportAnchor = 'box-floor' | 'panel-top' | 'panel-underside' | 'support-top';
 
 /**
  * Where a support sits vertically.
  *
  * `offset` always measures away from the anchoring surface along the
  * support's own build direction, so it is positive downward for
- * `deck-underside` and positive upward everywhere else.
+ * `panel-underside` and positive upward everywhere else.
  *
  * Discriminated so that illegal combinations cannot be written down: only
  * `support-top` carries a `supportId`, and there is no way to express a face
@@ -87,26 +94,31 @@ export type SupportAnchor = 'box-floor' | 'deck-top' | 'deck-underside' | 'suppo
  */
 export type SupportMount =
 	| { readonly anchor: 'box-floor'; readonly offset: number }
-	| { readonly anchor: 'deck-top'; readonly offset: number }
-	| { readonly anchor: 'deck-underside'; readonly offset: number }
+	| { readonly anchor: 'panel-top'; readonly offset: number }
+	| { readonly anchor: 'panel-underside'; readonly offset: number }
 	| { readonly anchor: 'support-top'; readonly supportId: string; readonly offset: number };
 
 /**
  * How a support's height is decided.
  *
  * `fixed` takes the stored `h`. `span` derives it from the gap between the
- * support's anchor and the underside of the deck, which is the manufacturing
- * intent for a riser whose job is to hold the deck up: change the wall height
+ * support's anchor and the underside of the panel, which is the manufacturing
+ * intent for a riser whose job is to hold the panel up: change the wall height
  * and the riser — and its flat net — follow.
  */
 export type SupportHeightMode = 'fixed' | 'span';
 
-/** A riser or tray: a separate folded part mounted to the deck or box floor. */
+/** A riser or tray: a separate folded part mounted to an insert's panel or the box floor. */
 export type Support = {
 	readonly kind: SupportKind;
 	readonly id: string;
 	readonly name: string;
+	/** The sheet it is cut from, which need not be its insert's. */
 	readonly sheetId: string;
+	/** The insert it is part of, named by that insert's sheet. */
+	readonly insertId: string;
+	/** The product a tray holds; `null` for none, and for anything but a tray. */
+	readonly productId: string | null;
 	readonly w: number;
 	readonly d: number;
 	/**
@@ -160,10 +172,16 @@ export type Board = {
 	readonly inside: string;
 };
 
-/** What is being packed, as a box it would just go in. It stands on the floor of the package. */
+/** The plan of a product seen from above: a rectangle, an oval, or an outline of its own. */
+export type ProductShape = 'box' | 'round' | 'outline';
+
+/** What is being packed: its plan, the size of the box that plan just goes in, and how tall it stands. */
 export type Product = {
 	readonly id: string;
 	readonly name: string;
+	readonly shape: ProductShape;
+	/** Its plan as fractions of its length and width, counter-clockwise, when `shape` is `outline`. */
+	readonly outline: readonly Point[] | null;
 	readonly length: number;
 	readonly width: number;
 	readonly height: number;
@@ -210,25 +228,21 @@ export type Enclosure = {
 	readonly height: number;
 	/** Room wanted on each side of the insert. */
 	readonly clearance: number;
-	/** Which way the box's length runs across the deck's plan. */
+	/** Which way the box's length runs across the insert's plan. */
 	readonly lengthAxis: 'x' | 'y';
 };
 
 /**
- * Everything the packaging workspace keeps in a document.
- *
- * Document-scoped rather than per sheet: the deck sheet carries the pockets,
- * the perimeter, and each tray's opening, while the supports are cut from
- * whichever sheet `Support.sheetId` names. Splitting that by sheet would
- * separate a tray's deck opening from its own net.
+ * One insert: a panel stood on its folded edges, which its openings are cut
+ * into and its supports go under. It is cut from a sheet of type `insert`, one
+ * to a sheet, and is named by that sheet.
  */
-export type PackagingData = {
-	/** The sheet the deck blank is cut from. */
-	readonly deckSheetId: string;
-	readonly deckX: number;
-	readonly deckY: number;
-	readonly deckW: number;
-	readonly deckH: number;
+export type Insert = {
+	readonly sheetId: string;
+	readonly panelX: number;
+	readonly panelY: number;
+	readonly panelW: number;
+	readonly panelH: number;
 	readonly perimeterType: PerimeterType;
 	readonly perimeterWall: number;
 	readonly perimeterFlange: number;
@@ -240,6 +254,19 @@ export type PackagingData = {
 	readonly joistDepth: number;
 	readonly joistLockWidth: number;
 	readonly joistSlotClearance: number;
+	/** The box this insert is made for, or `null` when it stands alone. */
+	readonly enclosure: Enclosure | null;
+};
+
+/**
+ * Everything the packaging workspace keeps in a document.
+ *
+ * Document-scoped rather than per sheet: an insert's panel carries each tray's
+ * opening, while the tray itself is cut from whichever sheet `Support.sheetId`
+ * names. Splitting that by sheet would separate the two.
+ */
+export type PackagingData = {
+	readonly inserts: readonly Insert[];
 	readonly foldCompensation: FoldCompensation;
 	readonly foldRadiusFactor: number;
 	readonly foldKFactor: number;
@@ -250,8 +277,6 @@ export type PackagingData = {
 	readonly pocketGroups: readonly EntityGroup[];
 	/** Risers, platforms, and trays. Saved as `risers` before version 8. */
 	readonly supports: readonly Support[];
-	/** The box the insert is made for, or `null` when it stands alone. */
-	readonly enclosure: Enclosure | null;
 	readonly board: Board;
 	readonly products: readonly Product[];
 	/** Folded parts made from templates, such as a box to cut rather than buy. */

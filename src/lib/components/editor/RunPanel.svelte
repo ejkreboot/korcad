@@ -134,7 +134,7 @@
 		{#if live && job?.zeroSet}
 			<p class="run-zeroed">Z0 is set for this tool.</p>
 		{:else if needed}
-			<label class="check run-kept">
+			<label class="check">
 				<input type="checkbox" disabled={!live} bind:checked={zeroKept} />
 				Z0 is already set on the work for this tool
 			</label>
@@ -221,7 +221,7 @@
 			Connect the machine in the Machine panel to run this sheet's programs from here, with a stop
 			to change tools between them. Until then, its controls are shown switched off.
 		</p>
-		<p class="run-sheet">Sheet <strong>{sheet?.name ?? ''}</strong></p>
+		<p class="run-sheet">Cutting <strong>{sheet?.name ?? ''}</strong></p>
 		{@render programList(preview, 0, false)}
 		<button class="button primary" type="button" disabled>Prepare to run</button>
 		{#if preview[0]}
@@ -231,7 +231,7 @@
 			{@render runControls(preview[0], 0, false, false)}
 		{/if}
 	{:else if !job}
-		<p class="run-sheet">Sheet <strong>{sheet?.name ?? ''}</strong></p>
+		<p class="run-sheet">Cutting <strong>{sheet?.name ?? ''}</strong></p>
 		<button
 			class="button primary"
 			type="button"
@@ -340,13 +340,6 @@
 		font-size: 12px;
 		font-weight: 600;
 		color: var(--accent);
-	}
-
-	.run-kept {
-		justify-content: flex-start;
-		padding: 6px 9px;
-		text-align: left;
-		text-transform: none;
 	}
 
 	.run-progress {

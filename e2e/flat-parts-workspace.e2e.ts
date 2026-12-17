@@ -35,8 +35,8 @@ async function draw(
 
 async function addFlatPartsSheet(page: Page): Promise<void> {
 	await page.getByRole('button', { name: 'Add a sheet' }).click();
-	await page.getByRole('menuitem', { name: /Flat Parts sheet/ }).click();
-	await expect(page.getByRole('tab', { name: 'Sheet 1' })).toHaveAttribute('aria-selected', 'true');
+	await page.getByRole('menuitem', { name: /^Flat parts/ }).click();
+	await expect(page.getByRole('tab', { name: 'Sheet 2' })).toHaveAttribute('aria-selected', 'true');
 }
 
 test('a Flat Parts sheet has its own tools, and no folding or 3D', async ({ page }) => {
@@ -52,10 +52,10 @@ test('a Flat Parts sheet has its own tools, and no folding or 3D', async ({ page
 	await expect(page.locator('.legend').getByText('Down fold')).toHaveCount(0);
 	await expect(page.getByRole('heading', { name: 'Sheet', exact: true })).toBeVisible();
 
-	// The packaging deck is exactly as it was.
-	await page.getByRole('tab', { name: 'Deck' }).click();
+	// The packaging panel is exactly as it was.
+	await page.getByRole('tab', { name: 'Sheet 1' }).click();
 	await expect(page.getByRole('button', { name: 'Cutout' })).toBeVisible();
-	await expect(page.getByLabel(/Deck width/)).toBeVisible();
+	await expect(page.getByLabel(/Panel width/)).toBeVisible();
 	await expect(page.locator('.legend').getByText('Down fold')).toBeVisible();
 });
 
@@ -72,7 +72,7 @@ test('a part with a hole exports one cut program, the hole first', async ({ page
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'G-code' }).click();
 	const file = await download;
-	expect(file.suggestedFilename()).toBe('sheet-1.nc');
+	expect(file.suggestedFilename()).toBe('sheet-2.nc');
 	const program = readFileSync((await file.path())!, 'utf8');
 	expect(program).toContain('tool: drag knife');
 	expect(program.indexOf('(Hole 1)')).toBeGreaterThan(0);

@@ -101,7 +101,7 @@ export function createPocketFromPreset(
 	rect: { x: number; y: number; w: number; h: number },
 	id: string,
 	index: number,
-	host: RegionRef = { kind: 'deck' }
+	host: RegionRef
 ): Pocket {
 	let { x, y, w, h } = rect;
 	if (preset === 'registration') {
@@ -169,7 +169,7 @@ export const SUPPORT_PRESETS: readonly SupportPresetInfo[] = [
 	{
 		id: 'tray',
 		label: 'Recessed tray',
-		description: 'Linked deck opening and suspended tray',
+		description: 'Linked panel opening and suspended tray',
 		icon: 'system_update_alt'
 	}
 ];
@@ -184,14 +184,14 @@ export function supportKindForPreset(preset: SupportPreset): Support['kind'] {
 	return 'riser';
 }
 
-/** A recessed tray is drawn on the deck; other supports are drawn on a sheet. */
-export function presetDrawsOnDeck(preset: SupportPreset): boolean {
+/** A recessed tray is drawn on the panel; other supports are drawn on a sheet. */
+export function presetDrawsOnPanel(preset: SupportPreset): boolean {
 	return preset === 'tray';
 }
 
 /**
  * Builds a support from a drawn rectangle. A tray is positioned by where it
- * was drawn on the deck and then auto-placed on a cutting sheet; other
+ * was drawn on the panel and then auto-placed on a cutting sheet; other
  * supports are laid out where they were drawn.
  */
 export function createSupportFromPreset(
@@ -199,10 +199,11 @@ export function createSupportFromPreset(
 	rect: { x: number; y: number; w: number; h: number },
 	id: string,
 	index: number,
-	context: Pick<PackagingView, 'activeSheetId' | 'deckSheetId' | 'deckX' | 'deckY'>
+	context: Pick<PackagingView, 'activeSheetId' | 'insertId' | 'panelX' | 'panelY'>
 ): Support {
 	const kind = supportKindForPreset(preset);
 	const tray = kind === 'tray';
+	const insertId = context.insertId ?? context.activeSheetId;
 	const name =
 		kind === 'tray'
 			? `Recessed tray ${index}`
@@ -210,7 +211,7 @@ export function createSupportFromPreset(
 				? `Platform step ${index}`
 				: `Riser ${index}`;
 	return {
-		...supportDefaults(context.deckSheetId),
+		...supportDefaults(insertId),
 		kind,
 		id,
 		name,
@@ -218,7 +219,7 @@ export function createSupportFromPreset(
 		d: round(rect.h),
 		h: tray || kind === 'platform' ? 25.4 : 40,
 		/*
-		 * A riser box exists to hold the deck up, so its height is the cavity it
+		 * A riser box exists to hold the panel up, so its height is the cavity it
 		 * fills rather than a number the operator has to keep in step with the
 		 * wall. A platform step is placed at a chosen level and a tray has its
 		 * own depth, so both keep a fixed height.
@@ -227,11 +228,11 @@ export function createSupportFromPreset(
 		cornerClosure: preset === 'riser-lock' ? 'lock' : 'glue',
 		pulls: { top: false, right: false, bottom: tray, left: false },
 		pullDepth: 15,
-		sheetId: tray ? context.deckSheetId : context.activeSheetId,
+		sheetId: tray ? insertId : context.activeSheetId,
 		flatX: tray ? 25.4 : round(rect.x),
 		flatY: tray ? 25.4 : round(rect.y),
-		assemblyX: tray ? round(rect.x - context.deckX) : 0,
-		assemblyY: tray ? round(rect.y - context.deckY) : 0,
-		mount: tray ? { anchor: 'deck-underside', offset: 0 } : { anchor: 'box-floor', offset: 0 }
+		assemblyX: tray ? round(rect.x - context.panelX) : 0,
+		assemblyY: tray ? round(rect.y - context.panelY) : 0,
+		mount: tray ? { anchor: 'panel-underside', offset: 0 } : { anchor: 'box-floor', offset: 0 }
 	};
 }

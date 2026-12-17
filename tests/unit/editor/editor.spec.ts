@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { packagingData } from '$lib/features/packaging/view.js';
 import { MM_PER_IN, SHEET } from '$lib/core/constants.js';
 import { point } from '$lib/core/geometry/primitives.js';
-import { createPocket } from '$lib/features/packaging/defaults.js';
-import { createDefaultDesign } from '$lib/features/document.js';
 import type { DesignState } from '$lib/core/design/types.js';
 import type { Support } from '$lib/features/packaging/types.js';
 import { supportDefaults } from '$lib/features/packaging/defaults.js';
@@ -24,17 +21,23 @@ import {
 	zoomByFactor
 } from '$lib/editor/viewport.js';
 import {
-	applyDeckDrag,
+	applyPanelDrag,
 	applyPocketDrag,
 	applySupportDrag,
 	MIN_COMPONENT,
-	MIN_DECK,
-	type DeckOriginal
+	MIN_PANEL,
+	type PanelOriginal
 } from '$lib/features/packaging/manipulation.js';
-import { patchDesign, dragView } from '../../support/designs.js';
+import {
+	baseDesign,
+	createPocket,
+	patchDesign,
+	dragView,
+	flatData
+} from '../../support/designs.js';
 import { designHistorySignature, createHistory } from '$lib/editor/history.js';
 
-const design = createDefaultDesign();
+const design = baseDesign();
 
 describe('viewport', () => {
 	it('starts framing the whole sheet at 100%', () => {
@@ -229,17 +232,17 @@ describe('viewport', () => {
 	});
 });
 
-describe('deck manipulation', () => {
-	const original: DeckOriginal = {
-		x: packagingData(design).deckX,
-		y: packagingData(design).deckY,
-		w: packagingData(design).deckW,
-		h: packagingData(design).deckH,
-		wall: packagingData(design).perimeterWall,
+describe('panel manipulation', () => {
+	const original: PanelOriginal = {
+		x: flatData(design).panelX,
+		y: flatData(design).panelY,
+		w: flatData(design).panelW,
+		h: flatData(design).panelH,
+		wall: flatData(design).perimeterWall,
 		pockets: []
 	};
 
-	it('carries openings along when the deck is moved', () => {
+	it('carries openings along when the panel is moved', () => {
 		const withPocket: DesignState = patchDesign(design, {
 			pockets: [
 				{
@@ -251,90 +254,87 @@ describe('deck manipulation', () => {
 				}
 			]
 		});
-		const patch = applyDeckDrag(
+		const patch = applyPanelDrag(
 			dragView(withPocket),
 			'move',
 			{ ...original, pockets: [{ id: 'p', x: 200, y: 200 }] },
 			point(100, 100),
 			point(120, 120)
 		);
-		expect(patch.deckX).toBe(packagingData(design).deckX + 20);
-		expect(patch.deckY).toBe(packagingData(design).deckY + 20);
+		expect(patch.insert.panelX).toBe(flatData(design).panelX + 20);
+		expect(patch.insert.panelY).toBe(flatData(design).panelY + 20);
 		expect(patch.pockets?.[0]).toMatchObject({ x: 220, y: 220 });
 	});
 
-	it('stops the deck where the unfolded perimeter would leave the stock', () => {
-		const patch = applyDeckDrag(
+	it('stops the panel where the unfolded perimeter would leave the stock', () => {
+		const patch = applyPanelDrag(
 			dragView(design),
 			'move',
 			original,
 			point(100, 100),
 			point(100, 9000)
 		);
-		// Wall plus flange must still fit above the deck.
+		// Wall plus flange must still fit above the panel.
 		expect(
-			(patch.deckY ?? 0) +
-				packagingData(design).deckH +
-				packagingData(design).perimeterWall +
-				packagingData(design).perimeterFlange
+			(patch.insert.panelY ?? 0) +
+				flatData(design).panelH +
+				flatData(design).perimeterWall +
+				flatData(design).perimeterFlange
 		).toBeCloseTo(SHEET, 6);
 	});
 
-	it('never lets an edge drag shrink the deck below the minimum', () => {
-		const patch = applyDeckDrag(
+	it('never lets an edge drag shrink the panel below the minimum', () => {
+		const patch = applyPanelDrag(
 			dragView(design),
 			'right',
 			original,
 			point(500, 100),
 			point(0, 100)
 		);
-		expect(patch.deckW).toBe(MIN_DECK);
+		expect(patch.insert.panelW).toBe(MIN_PANEL);
 	});
 
 	it('keeps the unfolded blank on the stock when an edge is dragged out', () => {
-		const patch = applyDeckDrag(
+		const patch = applyPanelDrag(
 			dragView(design),
 			'right',
 			original,
 			point(100, 100),
 			point(9000, 100)
 		);
-		expect(packagingData(design).deckX + (patch.deckW ?? 0)).toBeLessThanOrEqual(SHEET);
+		expect(flatData(design).panelX + (patch.insert.panelW ?? 0)).toBeLessThanOrEqual(SHEET);
 	});
 
 	it('limits the wall grip so the flange still fits the stock', () => {
-		const patch = applyDeckDrag(
+		const patch = applyPanelDrag(
 			dragView(design),
 			'wall-right',
 			original,
 			point(100, 100),
 			point(9000, 100)
 		);
-		const wall = patch.perimeterWall ?? 0;
+		const wall = patch.insert.perimeterWall ?? 0;
 		expect(
-			packagingData(design).deckX +
-				packagingData(design).deckW +
-				wall +
-				packagingData(design).perimeterFlange
+			flatData(design).panelX + flatData(design).panelW + wall + flatData(design).perimeterFlange
 		).toBeCloseTo(SHEET, 6);
 	});
 
 	it('never produces a wall below one millimeter', () => {
-		const patch = applyDeckDrag(
+		const patch = applyPanelDrag(
 			dragView(design),
 			'wall-right',
 			original,
 			point(500, 100),
 			point(0, 100)
 		);
-		expect(patch.perimeterWall).toBeGreaterThanOrEqual(1);
+		expect(patch.insert.perimeterWall).toBeGreaterThanOrEqual(1);
 	});
 });
 
 describe('opening manipulation', () => {
 	const original = { x: 200, y: 200, w: 100, h: 80 };
 
-	it('keeps a moved opening inside the finished deck', () => {
+	it('keeps a moved opening inside the finished panel', () => {
 		const moved = applyPocketDrag(
 			dragView(design),
 			'move',
@@ -343,8 +343,8 @@ describe('opening manipulation', () => {
 			point(0, 0),
 			point(-9000, -9000)
 		);
-		expect(moved.x).toBe(packagingData(design).deckX);
-		expect(moved.y).toBe(packagingData(design).deckY);
+		expect(moved.x).toBe(flatData(design).panelX);
+		expect(moved.y).toBe(flatData(design).panelY);
 		expect(moved.w).toBe(original.w);
 	});
 
@@ -406,7 +406,7 @@ describe('opening manipulation', () => {
 
 describe('support manipulation', () => {
 	const support: Support = {
-		...supportDefaults(),
+		...supportDefaults('deck'),
 		kind: 'riser',
 		id: 'r',
 		name: 'Riser',
@@ -468,21 +468,21 @@ describe('history', () => {
 	it('ignores a change of active sheet, which is a view choice', () => {
 		const base = designHistorySignature(design);
 		expect(designHistorySignature({ ...design, activeSheetId: 'parts' })).toBe(base);
-		expect(designHistorySignature(patchDesign(design, { deckW: 1 }))).not.toBe(base);
+		expect(designHistorySignature(patchDesign(design, { panelW: 1 }))).not.toBe(base);
 	});
 
 	it('records one step per committed change and restores it', () => {
 		const history = createHistory(design);
 		expect(history.canUndo).toBe(false);
 
-		const wider = patchDesign(design, { deckW: 300 });
+		const wider = patchDesign(design, { panelW: 300 });
 		history.commit(wider);
 		// Committing an unchanged design must not add a second step.
 		history.commit(wider);
 		expect(history.depth).toBe(1);
 
-		expect(packagingData(history.undo(wider)!).deckW).toBe(packagingData(design).deckW);
+		expect(flatData(history.undo(wider)!).panelW).toBe(flatData(design).panelW);
 		expect(history.canRedo).toBe(true);
-		expect(packagingData(history.redo(design)!).deckW).toBe(300);
+		expect(flatData(history.redo(design)!).panelW).toBe(300);
 	});
 });

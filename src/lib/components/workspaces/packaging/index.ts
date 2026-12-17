@@ -12,15 +12,15 @@ export const PACKAGING_UI: WorkspaceUi = {
 	materialHelp:
 		'Fold allowance shrinks each folded panel so the assembled part lands on its drawn size.',
 	starter: {
-		label: 'Pack a product',
-		description: 'Say what goes in it, and get a box and an insert to fit',
+		label: 'Pack products',
+		description: 'Say what goes in the box, and get an insert to hold it',
 		Form: PackStarter
 	},
 	CanvasLayer: PackagingCanvasLayer,
 	canvasController: createPackagingCanvas,
 	assembly: {
 		canvasLabel: '3D packaging assembly',
-		fadeLabel: 'Deck',
+		fadeLabel: 'Panel',
 		enclosureLabel: 'Box',
 		lidLabel: 'Open box',
 		controller: createPackagingAssembly

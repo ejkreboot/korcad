@@ -1,8 +1,18 @@
 import { DEFAULT_MACHINE_PROFILE_ID } from '$lib/core/design/defaults.js';
 import type { DesignState, MachineSettings, Sheet, StockSettings } from '$lib/core/design/types.js';
-import { createPocket, supportDefaults } from '$lib/features/packaging/defaults.js';
+import {
+	createInsert,
+	createPocket as createHostedPocket,
+	supportDefaults
+} from '$lib/features/packaging/defaults.js';
 import { createDefaultDesign } from '$lib/features/document.js';
-import type { PackagingData, Support } from '$lib/features/packaging/types.js';
+import type {
+	Insert,
+	PackagingData,
+	PackagingSheetType,
+	Pocket,
+	Support
+} from '$lib/features/packaging/types.js';
 import {
 	packagingData,
 	packagingSheetView,
@@ -15,10 +25,12 @@ import { createFlatPartsEntity } from '$lib/features/flat-parts/defaults.js';
 
 /**
  * Any field of the document, written flat the way tests think about it:
- * a stock setting, a packaging setting, or a top-level document field.
+ * a stock setting, a packaging setting, a setting of its first insert, or a
+ * top-level document field.
  */
 export type DesignPatch = Partial<StockSettings> &
 	Partial<PackagingData> &
+	Partial<Omit<Insert, 'sheetId'>> &
 	Partial<Pick<DesignState, 'toolpathOrder' | 'machineProfiles' | 'sheets' | 'activeSheetId'>>;
 
 const STOCK_KEYS: readonly (keyof StockSettings)[] = [
@@ -39,6 +51,34 @@ const DOCUMENT_KEYS: readonly string[] = [
 	'activeSheetId'
 ];
 
+const INSERT_KEYS: readonly string[] = Object.keys(createInsert(''));
+
+/** The id the first sheet of every fixture has, which its golden files are named after. */
+export const INSERT_SHEET = 'deck';
+
+/** A new design whose one sheet, and the insert on it, is called Deck, as the fixtures are. */
+export function baseDesign(): DesignState {
+	const design = createDefaultDesign();
+	return {
+		...design,
+		activeSheetId: INSERT_SHEET,
+		sheets: [packagingSheet(INSERT_SHEET, 'Deck')],
+		workspaces: {
+			packaging: { ...packagingData(design), inserts: [createInsert(INSERT_SHEET)] }
+		}
+	};
+}
+
+/** An opening cut into the first insert's panel unless it says otherwise. */
+export const createPocket = (values: Partial<Pocket> & Pick<Pocket, 'id' | 'name'>): Pocket =>
+	createHostedPocket({ host: { kind: 'panel', sheetId: INSERT_SHEET }, ...values });
+
+/** The packaging data read flat with its first insert's settings, the way most tests think of it. */
+export const flatData = (design: DesignState): PackagingData & Insert => {
+	const data = packagingData(design);
+	return { ...data.inserts[0]!, ...data };
+};
+
 /**
  * The document with flat fields routed to where they live: `stock`, the top
  * level, or `workspaces.packaging`. Keeps test setup readable now that the
@@ -48,30 +88,42 @@ export function patchDesign(design: DesignState, patch: DesignPatch): DesignStat
 	const stock: Record<string, unknown> = {};
 	const top: Record<string, unknown> = {};
 	const packaging: Record<string, unknown> = {};
+	const insert: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(patch)) {
 		if ((STOCK_KEYS as readonly string[]).includes(key)) stock[key] = value;
 		else if (DOCUMENT_KEYS.includes(key)) top[key] = value;
+		else if (INSERT_KEYS.includes(key)) insert[key] = value;
 		else packaging[key] = value;
 	}
+	const data = packagingData(design);
+	const [first, ...others] = data.inserts;
 	return {
 		...design,
 		...top,
 		stock: { ...design.stock, ...stock },
 		workspaces: {
 			...design.workspaces,
-			packaging: { ...packagingData(design), ...packaging }
+			packaging: {
+				...data,
+				...(first ? { inserts: [{ ...first, ...insert }, ...others] } : {}),
+				...packaging
+			}
 		}
 	};
 }
 
 /** The default document with `patch` applied. */
 export function makeDesign(patch: DesignPatch = {}): DesignState {
-	return patchDesign(createDefaultDesign(), patch);
+	return patchDesign(baseDesign(), patch);
 }
 
-/** A packaging sheet on the default profile. */
-export function packagingSheet(id: string, name: string): Sheet {
-	return { id, name, workspace: 'packaging', machineProfileId: DEFAULT_MACHINE_PROFILE_ID };
+/** A packaging sheet on the default profile: an insert for the first, and parts for any other. */
+export function packagingSheet(
+	id: string,
+	name: string,
+	type: PackagingSheetType = id === INSERT_SHEET ? 'insert' : 'parts'
+): Sheet {
+	return { id, name, workspace: 'packaging', type, machineProfileId: DEFAULT_MACHINE_PROFILE_ID };
 }
 
 /**
@@ -80,7 +132,7 @@ export function packagingSheet(id: string, name: string): Sheet {
  *
  * Between them they exercise every branch of `machiningStage` in
  * `core/cam/routing.ts` — scores, joist lock slots, joist cuts, the exterior
- * release, the router deck perimeter, perimeter framing, support release, and
+ * release, the router panel perimeter, perimeter framing, support release, and
  * the interior default. That coverage is the precondition for generalizing CAM:
  * "the emitted program did not change" is only as strong as the fixtures
  * proving it.
@@ -99,7 +151,7 @@ export function withMachine(design: DesignState, settings: Partial<MachineSettin
 
 /** The default document: a folded perimeter with one folded pocket. */
 export function foldedDesign(): DesignState {
-	return patchDesign(createDefaultDesign(), {
+	return patchDesign(baseDesign(), {
 		pockets: [
 			createPocket({
 				id: 'pocket-1',
@@ -135,11 +187,11 @@ export function joistDesign(): DesignState {
 
 /**
  * A recessed tray and a locking riser, cut from a parts sheet. The tray also
- * puts an opening on the deck, which is the only deck path owned by a support.
+ * puts an opening on the panel, which is the only panel path owned by a support.
  */
 export function supportDesign(): DesignState {
 	const common = {
-		...supportDefaults(),
+		...supportDefaults(INSERT_SHEET),
 		heightMode: 'fixed' as const,
 		sheetId: 'parts'
 	};
@@ -157,10 +209,10 @@ export function supportDesign(): DesignState {
 		openSide: 'none',
 		flatX: 60,
 		flatY: 60,
-		// Clear of the pocket, which spans deck-local 59..314 x 43..192.
+		// Clear of the pocket, which spans panel-local 59..314 x 43..192.
 		assemblyX: 60,
 		assemblyY: 230,
-		mount: { anchor: 'deck-underside', offset: 0 }
+		mount: { anchor: 'panel-underside', offset: 0 }
 	};
 	const riser: Support = {
 		...common,
@@ -184,7 +236,7 @@ export function supportDesign(): DesignState {
 }
 
 /**
- * Openings cut into parts rather than the deck: a folded opening in a glued
+ * Openings cut into parts rather than the panel: a folded opening in a glued
  * riser's top panel, and a round hole through a tray's floor. Each is an
  * interior cut on the parts sheet, made before its part is released.
  */
@@ -224,20 +276,20 @@ export function partOpeningsDesign(): DesignState {
 	});
 }
 
-/** Router work: openings and a deck perimeter, cut rather than folded. */
+/** Router work: openings and a panel perimeter, cut rather than folded. */
 export function routerDesign(): DesignState {
 	return withMachine(foldedDesign(), { fabricationMode: 'router' });
 }
 
 /** Every fixture, with the slug its golden artifacts are named after. */
-/** A small mailer made from a template beside a small deck, with folds going both ways from the bridge. */
+/** A small mailer made from a template beside a small panel, with folds going both ways from the bridge. */
 export function templateDesign(): DesignState {
-	const deck = patchDesign(createDefaultDesign(), { deckW: 150, deckH: 150, perimeterWall: 20 });
+	const panel = patchDesign(baseDesign(), { panelW: 150, panelH: 150, perimeterWall: 20 });
 	const ids = ['mailer', 'bridge'];
 	return ids.reduce((design, id) => {
 		const template = TEMPLATES.find((item) => item.id === id)!;
 		return addPart(design, template, () => id, { L: 120, W: 80, H: 30 }).design;
-	}, deck);
+	}, panel);
 }
 
 export const FIXTURE_DESIGNS: readonly (readonly [string, () => DesignState])[] = [
@@ -269,7 +321,7 @@ export function* everyPackagingVariant(): Generator<DesignState> {
 						for (const cornerClosure of ['glue', 'lock'] as const)
 							for (const openSide of ['none', 'left'] as const) {
 								const support: Support = {
-									...supportDefaults(),
+									...supportDefaults(INSERT_SHEET),
 									kind,
 									id: 'support',
 									name: 'Support',
@@ -289,11 +341,11 @@ export function* everyPackagingVariant(): Generator<DesignState> {
 									bottomFlange: true,
 									mount:
 										kind === 'tray'
-											? { anchor: 'deck-underside', offset: 0 }
+											? { anchor: 'panel-underside', offset: 0 }
 											: { anchor: 'box-floor', offset: 0 }
 								};
 								yield withMachine(
-									patchDesign(createDefaultDesign(), {
+									patchDesign(baseDesign(), {
 										perimeterType,
 										joistFolds,
 										sheets: [packagingSheet('deck', 'Deck'), packagingSheet('parts', 'Parts')],
@@ -338,18 +390,19 @@ export function dragView(design: DesignState, snapEnabled = false): DragView {
 }
 
 /**
- * A Flat Parts sheet beside the default packaging deck, active: a rounded part
+ * A Flat Parts sheet beside the default packaging panel, active: a rounded part
  * 200 x 120 mm with a round hole and a slot, and a hexagonal part beside it.
  * Everything is clear of the sheet edge and of the minimum web.
  */
 export function flatPartsDesign(
 	fabricationMode: MachineSettings['fabricationMode'] = 'router'
 ): DesignState {
-	const base = withMachine(createDefaultDesign(), { fabricationMode });
+	const base = withMachine(baseDesign(), { fabricationMode });
 	const partsSheet: Sheet = {
 		id: 'sheet',
 		name: 'Sheet 1',
 		workspace: 'flatParts',
+		type: 'flat',
 		machineProfileId: DEFAULT_MACHINE_PROFILE_ID
 	};
 	return {

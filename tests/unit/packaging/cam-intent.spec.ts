@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { MachiningStage } from '$lib/core/cam/stages.js';
 import type { DesignPath, OffsetSide } from '$lib/core/design/types.js';
 import { allGeometry } from '$lib/features/packaging/model.js';
-import { createPocket } from '$lib/features/packaging/defaults.js';
 import { pocketPaths } from '$lib/features/packaging/geometry.js';
 import { packagingData } from '$lib/features/packaging/view.js';
 import { exteriorPaths } from '$lib/features/packaging/perimeter.js';
@@ -10,6 +9,7 @@ import { riserPaths } from '$lib/features/packaging/supports.js';
 import { addPart } from '$lib/features/packaging/parts.js';
 import { readTemplate, TEMPLATES } from '$lib/features/packaging/templates.js';
 import {
+	createPocket,
 	everyPackagingVariant,
 	FIXTURE_DESIGNS,
 	supportDesign,
@@ -38,7 +38,7 @@ const VOCABULARY: Readonly<Record<string, readonly [MachiningStage, OffsetSide]>
 	// Folds, all creased or scored on the line before anything is cut.
 	'score:flange-fold': ['score', 'on'],
 	'score:top-fold': ['score', 'on'],
-	'score:perimeter-deck-fold': ['score', 'on'],
+	'score:perimeter-fold': ['score', 'on'],
 	'score:perimeter-flange-fold': ['score', 'on'],
 	'score:joist-fold-*': ['score', 'on'],
 	'score:riser-top-fold': ['score', 'on'],
@@ -70,7 +70,7 @@ const VOCABULARY: Readonly<Record<string, readonly [MachiningStage, OffsetSide]>
 	'cut:tray-flange-edge': ['part-release', 'inside'],
 	'cut:tray-open-edge': ['part-release', 'inside'],
 	'cut:tray-finger-pull-*': ['part-release', 'inside'],
-	// The deck opening a tray drops through is owned by the tray.
+	// The panel opening a tray drops through is owned by the tray.
 	'cut:tray-opening': ['part-release', 'inside'],
 	'cut:template-outline': ['part-release', 'inside'],
 
@@ -84,7 +84,7 @@ const VOCABULARY: Readonly<Record<string, readonly [MachiningStage, OffsetSide]>
 	'cut:joist-lock-tab': ['sheet-release', 'inside'],
 	'cut:joist-terminal': ['sheet-release', 'inside'],
 	// The only part outline in packaging, so the only path cut outside the line.
-	'cut:router-deck-perimeter': ['sheet-release', 'outside']
+	'cut:router-perimeter': ['sheet-release', 'outside']
 };
 
 const entryFor = (path: DesignPath): string | undefined => {

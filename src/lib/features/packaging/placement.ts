@@ -1,8 +1,9 @@
 import { DEFAULT_MACHINE_PROFILE_ID } from '$lib/core/design/defaults.js';
 import { round } from '$lib/core/units.js';
 import type { Sheet, SheetSize } from '$lib/core/design/types.js';
-import type { Support } from './types.js';
+import type { PackagingSheetType, Support } from './types.js';
 import type { PackagingView } from './view.js';
+import { nextSheetName } from '$lib/core/design/sheets.js';
 import { perimeterBounds, type PerimeterSettings } from './perimeter.js';
 import { riserFlatBounds, type SupportSettings } from './supports.js';
 import { layOutPart } from './template-net.js';
@@ -17,10 +18,7 @@ const STEP = 12.7;
 export type PlacementSettings = SupportSettings &
 	PerimeterSettings &
 	SheetSize &
-	Pick<
-		PackagingView,
-		'sheets' | 'activeSheetId' | 'supports' | 'parts' | 'templates' | 'deckSheetId'
-	>;
+	Pick<PackagingView, 'sheets' | 'activeSheetId' | 'supports' | 'parts' | 'templates' | 'inserts'>;
 
 export type Placement = {
 	readonly sheetId: string;
@@ -39,21 +37,24 @@ type Box = {
 
 /**
  * Where on the packaging sheets, the active one first, a net of these bounds has
- * room. Nets may not overlap each other or the deck blank, because they are
+ * room. Nets may not overlap each other or an insert's blank, because they are
  * cut from the same stock. `except` names the net being placed, which is not
- * in its own way.
+ * in its own way, and `avoid` a type of sheet it has no business on.
  */
 export function freeSpot(
 	bounds: Box,
 	design: PlacementSettings,
-	except: string
+	except: string,
+	avoid?: PackagingSheetType
 ): { readonly sheetId: string; readonly left: number; readonly bottom: number } | null {
 	const { sheetWidth, sheetHeight } = design;
 	const width = bounds.right - bounds.left;
 	const height = bounds.top - bounds.bottom;
 
 	// Only packaging sheets hold nets; another workspace's sheet is not free stock.
-	const packagingSheets = design.sheets.filter((sheet) => sheet.workspace === 'packaging');
+	const packagingSheets = design.sheets.filter(
+		(sheet) => sheet.workspace === 'packaging' && sheet.type !== avoid
+	);
 	const sheets = [
 		...packagingSheets.filter((sheet) => sheet.id === design.activeSheetId),
 		...packagingSheets.filter((sheet) => sheet.id !== design.activeSheetId)
@@ -69,7 +70,9 @@ export function freeSpot(
 					const layout = layOutPart(other, templateFor(design.templates, other.templateId), design);
 					return layout.ok ? [layout.bounds] : [];
 				}),
-			...(sheet.id === design.deckSheetId ? [perimeterBounds(design)] : [])
+			...design.inserts
+				.filter((insert) => insert.sheetId === sheet.id)
+				.map((insert) => perimeterBounds({ ...design, ...insert }))
 		];
 		const fitsAt = (left: number, bottom: number): boolean =>
 			left + width <= sheetWidth - MARGIN &&
@@ -92,7 +95,7 @@ export function freeSpot(
 
 /**
  * Finds free space for a support's unfolded net, preferring the active sheet.
- * If nothing fits, a new parts sheet is proposed.
+ * If nothing fits, a new sheet of parts is proposed.
  */
 export function placeSupport(
 	support: Support,
@@ -101,7 +104,7 @@ export function placeSupport(
 ): Placement {
 	const local = { ...support, flatX: 0, flatY: 0 };
 	const localBounds = riserFlatBounds(local, design);
-	const spot = freeSpot(localBounds, design, support.id);
+	const spot = freeSpot(localBounds, design, support.id, 'box');
 	if (spot) {
 		return {
 			sheetId: spot.sheetId,
@@ -114,8 +117,9 @@ export function placeSupport(
 	// one it was drawn from; nothing about the part has changed.
 	const newSheet: Sheet = {
 		id: makeSheetId(),
-		name: `Parts ${design.sheets.length}`,
+		name: nextSheetName(design.sheets),
 		workspace: 'packaging',
+		type: 'parts',
 		machineProfileId:
 			design.sheets.find((sheet) => sheet.id === design.activeSheetId)?.machineProfileId ??
 			design.sheets[0]?.machineProfileId ??

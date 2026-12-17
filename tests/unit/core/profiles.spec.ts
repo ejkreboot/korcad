@@ -13,7 +13,7 @@ import {
 import { createDefaultDesign } from '$lib/features/document.js';
 import { parseDesign } from '$lib/features/document.js';
 import { serializeDesign } from '$lib/core/export/design-file.js';
-import { supportDesign } from '../../support/designs.js';
+import { baseDesign, supportDesign } from '../../support/designs.js';
 
 /**
  * Machine profile management. Each operation changes which machine a sheet is
@@ -28,7 +28,7 @@ describe('machine profiles', () => {
 	});
 
 	it('add a stock profile of either kind, named for its tool, to a project without one', () => {
-		const design = addStockProfile(createDefaultDesign('packaging'), 'deck', 'r', 'router');
+		const design = addStockProfile(baseDesign(), 'deck', 'r', 'router');
 		expect(machineProfileFor(design, 'deck')).toMatchObject({
 			id: 'r',
 			name: 'Router',

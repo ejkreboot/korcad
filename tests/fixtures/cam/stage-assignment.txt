@@ -6,8 +6,8 @@
   8x cut open role=perimeter-flange-chamfer owner=- stage=4
   8x cut open role=perimeter-side owner=- stage=4
   4x score open role=flange-fold owner=pocket stage=0
-  4x score open role=perimeter-deck-fold owner=- stage=0
   4x score open role=perimeter-flange-fold owner=- stage=0
+  4x score open role=perimeter-fold owner=- stage=0
   4x score open role=top-fold owner=pocket stage=0
 
 # joist-perimeter / sheet deck
@@ -35,8 +35,8 @@
   8x cut open role=perimeter-flange-chamfer owner=- stage=4
   8x cut open role=perimeter-side owner=- stage=4
   4x score open role=flange-fold owner=pocket stage=0
-  4x score open role=perimeter-deck-fold owner=- stage=0
   4x score open role=perimeter-flange-fold owner=- stage=0
+  4x score open role=perimeter-fold owner=- stage=0
   4x score open role=top-fold owner=pocket stage=0
 
 # tray-and-riser / sheet parts
@@ -54,8 +54,8 @@
   4x score open role=tray-wall-fold owner=riser stage=0
 
 # router-openings / sheet deck
-  1x cut closed role=router-deck-perimeter owner=- stage=4
   1x cut closed role=router-opening owner=pocket stage=1
+  1x cut closed role=router-perimeter owner=- stage=4
 
 # part-openings / sheet deck
   1x cut closed role=central-cutout owner=pocket stage=1
@@ -66,8 +66,8 @@
   8x cut open role=perimeter-flange-chamfer owner=- stage=4
   8x cut open role=perimeter-side owner=- stage=4
   4x score open role=flange-fold owner=pocket stage=0
-  4x score open role=perimeter-deck-fold owner=- stage=0
   4x score open role=perimeter-flange-fold owner=- stage=0
+  4x score open role=perimeter-fold owner=- stage=0
   4x score open role=top-fold owner=pocket stage=0
 
 # part-openings / sheet parts
@@ -91,8 +91,8 @@
   8x cut open role=perimeter-corner-clearance owner=- stage=4
   8x cut open role=perimeter-flange-chamfer owner=- stage=4
   8x cut open role=perimeter-side owner=- stage=4
-  4x score open role=perimeter-deck-fold owner=- stage=0
   4x score open role=perimeter-flange-fold owner=- stage=0
+  4x score open role=perimeter-fold owner=- stage=0
   1x score open role=template-fold-back owner=- stage=0
   1x score open role=template-fold-end-left owner=- stage=0
   1x score open role=template-fold-end-left-tab-left owner=- stage=0

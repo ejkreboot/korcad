@@ -110,13 +110,15 @@
 </label>
 {#if packaging.foldCompensation === 'manual'}
 	<label class="field wide">
-		Deduction per fold ({unitLabel})
-		<input
-			type="number"
-			step="0.001"
-			value={mm(packaging.foldDeduction)}
-			oninput={(e) => setPackaging('foldDeduction', e.currentTarget.value)}
-		/>
+		Deduction per fold
+		<span class="measure" data-unit={unitLabel}
+			><input
+				type="number"
+				step="0.001"
+				value={mm(packaging.foldDeduction)}
+				oninput={(e) => setPackaging('foldDeduction', e.currentTarget.value)}
+			/></span
+		>
 	</label>
 {/if}
 {#if packaging.foldCompensation === 'computed'}

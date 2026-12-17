@@ -60,7 +60,7 @@ export function trayHasPull(tray: Support, side: Side): boolean {
 }
 
 /**
- * Chord of the finger-pull circle where it crosses the deck opening edge. The
+ * Chord of the finger-pull circle where it crosses the panel opening edge. The
  * pull is centred on the tray mouth, which sits `overlap` outside the opening.
  */
 export function trayPullWidthAtMouth(tray: Support): number {
@@ -96,7 +96,7 @@ function supportLineMeta(support: Support, type: PathType, role: string): PathMe
 
 /**
  * Flat net for a recessed tray: a bottom panel with four tapered walls that
- * fold up and glue flanges that fold back out over the deck.
+ * fold up and glue flanges that fold back out over the panel.
  */
 function trayNet(nominalTray: Support, settings: SupportSettings): PartNet {
 	const tray = flatSupport(nominalTray, settings);

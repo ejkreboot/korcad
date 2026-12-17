@@ -31,7 +31,14 @@
 	});
 </script>
 
-<dialog bind:this={dialog} class="sheet-dialog" aria-labelledby="start-title" onclose={onClose}>
+<!-- Takes the focus itself, so that it opens on its words and not on its Close button. -->
+<dialog
+	bind:this={dialog}
+	autofocus
+	class="sheet-dialog"
+	aria-labelledby="start-title"
+	onclose={onClose}
+>
 	{#if starter}
 		<header>
 			<div>
@@ -50,7 +57,7 @@
 		{#if welcome}
 			<footer>
 				Or
-				<button class="link" onclick={onClose}>start with a blank deck</button>,
+				<button class="link" onclick={onClose}>start with an empty sheet</button>,
 				<button
 					class="link"
 					onclick={() => {
@@ -69,12 +76,12 @@
 		align-items: flex-start;
 		justify-content: space-between;
 		gap: 16px;
-		margin-bottom: 22px;
+		margin-bottom: 24px;
 	}
 
 	h2 {
 		margin: 0;
-		font-size: 21px;
+		font-size: 20px;
 		font-weight: 600;
 		letter-spacing: -0.015em;
 	}

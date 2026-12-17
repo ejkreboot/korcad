@@ -3,7 +3,7 @@ import type { DesignPath, DesignState, Geometry } from '$lib/core/design/types.j
 import type { Pocket, Support } from './types.js';
 import type { PackagingView } from './view.js';
 import {
-	DECK_OUTLINE,
+	PANEL_OUTLINE,
 	INTERIOR_HOLE,
 	partReleaseIntent,
 	pocketOwner,
@@ -11,7 +11,7 @@ import {
 	type PackagingGeometry
 } from './paths.js';
 import { pocketSheetId } from './hosts.js';
-import { packagingSheetView } from './view.js';
+import { insertSupports, packagingSheetView } from './view.js';
 import { annotateFoldPaths } from './folds.js';
 import { cutoutPoints, openingCurves, openingCutPoints, pocketPaths } from './geometry.js';
 import { exteriorPaths } from './perimeter.js';
@@ -20,19 +20,17 @@ import { layOut } from './parts.js';
 
 const NO_SIDES = { top: false, right: false, bottom: false, left: false } as const;
 
-const onDeck = (pocket: Pocket) => pocket.host.kind === 'deck';
-
 /**
- * The deck opening a tray drops through. It is placed by the tray's assembly
+ * The panel opening a tray drops through. It is placed by the tray's assembly
  * position, not its position on the cutting sheet.
  */
 export function trayOpeningPath(
 	tray: Support,
-	design: Pick<PackagingView, 'deckX' | 'deckY'>,
+	design: Pick<PackagingView, 'panelX' | 'panelY'>,
 	role = 'tray-opening'
 ): DesignPath {
-	const x = design.deckX + tray.assemblyX;
-	const y = design.deckY + tray.assemblyY;
+	const x = design.panelX + tray.assemblyX;
+	const y = design.panelY + tray.assemblyY;
 	return {
 		points: openingCutPoints(
 			{ left: x, right: x + tray.w, bottom: y, top: y + tray.d },
@@ -68,18 +66,20 @@ export function allGeometry(document: DesignState, sheetId = document.activeShee
 	// A sheet is cut on its own machine, and a routed sheet does not fold, so
 	// the geometry of one sheet is answered against that sheet's profile.
 	const design = packagingSheetView(document, sheetId);
-	const isDeckSheet = design.activeSheetId === design.deckSheetId;
-	const onDeckSheet = (pocket: Pocket) =>
-		onDeck(pocket) ||
+	const isInsertSheet = design.activeSheetId === design.insertId;
+	const onPanel = ({ host }: Pocket) =>
+		host.kind === 'panel' && host.sheetId === design.activeSheetId;
+	const onInsertSheet = (pocket: Pocket) =>
+		onPanel(pocket) ||
 		(pocket.host.kind === 'stock' && pocket.host.sheetId === design.activeSheetId);
-	const trayOpenings = design.supports
+	const trayOpenings = insertSupports(design)
 		.filter((support) => support.kind === 'tray')
 		.map((tray) => trayOpeningPath(tray, design));
 
 	if (design.fabricationMode === 'router') {
-		// A router cuts openings and releases the deck; it never folds.
-		if (!isDeckSheet) return { paths: [], tabs: [] };
-		const openings = design.pockets.filter(onDeckSheet).map((pocket) => {
+		// A router cuts openings and releases the panel; it never folds.
+		if (!isInsertSheet) return { paths: [], tabs: [] };
+		const openings = design.pockets.filter(onInsertSheet).map((pocket) => {
 			const points =
 				pocket.shape === 'rectangle'
 					? openingCutPoints(
@@ -103,39 +103,41 @@ export function allGeometry(document: DesignState, sheetId = document.activeShee
 			};
 			return opening;
 		});
-		const deck: DesignPath = {
+		const panel: DesignPath = {
 			points: [
-				point(design.deckX, design.deckY),
-				point(design.deckX + design.deckW, design.deckY),
-				point(design.deckX + design.deckW, design.deckY + design.deckH),
-				point(design.deckX, design.deckY + design.deckH)
+				point(design.panelX, design.panelY),
+				point(design.panelX + design.panelW, design.panelY),
+				point(design.panelX + design.panelW, design.panelY + design.panelH),
+				point(design.panelX, design.panelY + design.panelH)
 			],
 			type: 'cut',
 			closed: true,
-			cam: DECK_OUTLINE,
-			role: 'router-deck-perimeter'
+			cam: PANEL_OUTLINE,
+			role: 'router-perimeter'
 		};
 		return {
-			paths: [...openings, ...trayOpenings, deck],
+			paths: [...openings, ...trayOpenings, panel],
 			tabs: []
 		};
 	}
 
-	// Every region cut from this sheet takes its openings with it: the deck's
-	// when this is the deck sheet, and those of each part whose net is here.
+	// Every region cut from this sheet takes its openings with it: the panel's
+	// when this is the insert sheet, and those of each part whose net is here.
 	// A cut into bare stock, or across a part's edge, is cut on its sheet all the same.
 	const cutOnThisSheet = (pocket: Pocket) =>
-		pocket.host.kind !== 'deck' && pocketSheetId(design, pocket) === design.activeSheetId;
+		pocket.host.kind !== 'panel' && pocketSheetId(design, pocket) === design.activeSheetId;
 	const interior = [
-		...(isDeckSheet
+		...(isInsertSheet
 			? [
-					...design.pockets.filter(onDeck).flatMap((pocket) => pocketPaths(pocket, design)),
+					...design.pockets.filter(onPanel).flatMap((pocket) => pocketPaths(pocket, design)),
 					...trayOpenings
 				]
 			: []),
 		...design.pockets.filter(cutOnThisSheet).flatMap((pocket) => pocketPaths(pocket, design))
 	];
-	const exterior: PackagingGeometry = isDeckSheet ? exteriorPaths(design) : { paths: [], tabs: [] };
+	const exterior: PackagingGeometry = isInsertSheet
+		? exteriorPaths(design)
+		: { paths: [], tabs: [] };
 	const supports = design.supports
 		.filter((support) => support.sheetId === design.activeSheetId)
 		.flatMap((support) => riserPaths(support, design));

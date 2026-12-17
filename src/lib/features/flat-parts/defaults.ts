@@ -1,8 +1,8 @@
 import type { FlatPartsData, FlatPartsEntity, FlatPartsKind, FlatPartsShape } from './types.js';
 
 /** Flat Parts data for a document whose first Flat Parts sheet is `sheetId`: one empty sheet. */
-export function createDefaultFlatParts(sheetId: string): FlatPartsData {
-	return { sheets: { [sheetId]: { entities: [], groups: [] } } };
+export function createDefaultFlatParts(): FlatPartsData {
+	return { sheets: {} };
 }
 
 /** Field defaults for a newly drawn entity, and for fields a saved file lacks. */

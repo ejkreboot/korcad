@@ -26,10 +26,10 @@ export type PerimeterSettings = FoldSettings &
 		| 'perimeterFlange'
 		| 'perimeterRelief'
 		| 'perimeterSides'
-		| 'deckX'
-		| 'deckY'
-		| 'deckW'
-		| 'deckH'
+		| 'panelX'
+		| 'panelY'
+		| 'panelW'
+		| 'panelH'
 		| 'tabWidth'
 		| 'tabCount'
 		| 'material'
@@ -62,7 +62,7 @@ export function joistPanelWidths(settings: PerimeterSettings): number[] {
 	return widths.slice(0, Math.min(4, settings.joistFolds));
 }
 
-/** How far a joist edge extends past the deck when flat. */
+/** How far a joist edge extends past the panel when flat. */
 export function joistFlatExtent(settings: PerimeterSettings): number {
 	const panels = joistPanelWidths(settings).reduce((sum, width) => sum + width, 0);
 	return panels + (settings.joistFolds === 5 ? flatPanel(settings.joistHeight, settings) : 0);
@@ -97,14 +97,14 @@ export function perimeterBounds(settings: PerimeterSettings): {
 } {
 	const { extent, sides, extended } = perimeterExtent(settings);
 	return {
-		left: settings.deckX - (extended && sides.left ? extent : 0),
-		right: settings.deckX + settings.deckW + (extended && sides.right ? extent : 0),
-		bottom: settings.deckY - (extended && sides.bottom ? extent : 0),
-		top: settings.deckY + settings.deckH + (extended && sides.top ? extent : 0)
+		left: settings.panelX - (extended && sides.left ? extent : 0),
+		right: settings.panelX + settings.panelW + (extended && sides.right ? extent : 0),
+		bottom: settings.panelY - (extended && sides.bottom ? extent : 0),
+		top: settings.panelY + settings.panelH + (extended && sides.top ? extent : 0)
 	};
 }
 
-/** Per-side outward extension of the flat blank beyond the deck. */
+/** Per-side outward extension of the flat blank beyond the panel. */
 export function perimeterExtents(settings: PerimeterSettings): {
 	left: number;
 	right: number;
@@ -121,16 +121,16 @@ export function perimeterExtents(settings: PerimeterSettings): {
 }
 
 /**
- * The deck blank: the exterior release geometry, the panels it leaves, and the
+ * The insert blank: the exterior release geometry, the panels it leaves, and the
  * holding tabs that keep the blank attached to the stock. Tabs are returned
  * separately because they are gaps in the cut, not paths to machine.
  */
-export function deckNet(settings: ExteriorSettings): PackagingGeometry & PartNet {
+export function panelNet(settings: ExteriorSettings): PackagingGeometry & PartNet {
 	const bounds = perimeterBounds(settings);
 	const paths: DesignPath[] = [];
 	const tabs: HoldingTab[] = [];
 	const outerCuts: DesignPath[] = [];
-	const { deckX: x, deckY: y, deckW: w, deckH: h } = settings;
+	const { panelX: x, panelY: y, panelW: w, panelH: h } = settings;
 	const panels: NetPanel[] = [
 		{
 			id: 'panel',
@@ -179,8 +179,8 @@ export function deckNet(settings: ExteriorSettings): PackagingGeometry & PartNet
 	return { paths, tabs, panels };
 }
 
-/** Only what is cut of the deck blank. */
-export const exteriorPaths = (settings: ExteriorSettings): PackagingGeometry => deckNet(settings);
+/** Only what is cut of the insert blank. */
+export const exteriorPaths = (settings: ExteriorSettings): PackagingGeometry => panelNet(settings);
 
 type EdgeBuilders = {
 	/** Part of the outline that frees the blank. */
@@ -194,8 +194,8 @@ type EdgeBuilders = {
 };
 
 /**
- * Walls that fold up from the deck edge and glue flanges that fold back in.
- * Each deck edge is gapped by half the relief at both ends so adjacent walls
+ * Walls that fold up from the panel edge and glue flanges that fold back in.
+ * Each panel edge is gapped by half the relief at both ends so adjacent walls
  * clear each other when folded.
  *
  * Every cut here, the notched corners included, is a stretch of the one outline
@@ -207,10 +207,10 @@ function buildFoldedPerimeter(
 	settings: PerimeterSettings,
 	{ release, score, tabbedEdge, panel }: EdgeBuilders
 ): void {
-	const x = settings.deckX;
-	const y = settings.deckY;
-	const w = settings.deckW;
-	const h = settings.deckH;
+	const x = settings.panelX;
+	const y = settings.panelY;
+	const w = settings.panelW;
+	const h = settings.panelH;
 	const wall = flatPanel(settings.perimeterWall, settings);
 	const flange = flatPanel(settings.perimeterFlange, settings);
 	const gap = settings.perimeterRelief / 2;
@@ -218,7 +218,7 @@ function buildFoldedPerimeter(
 	const horizontalChamfer = Math.min(flange, Math.max(0, (w - gap * 2) / 3));
 	const verticalChamfer = Math.min(flange, Math.max(0, (h - gap * 2) / 3));
 
-	const deckEdges = [
+	const panelEdges = [
 		{
 			enabled: sides.bottom,
 			start: point(x, y),
@@ -248,7 +248,7 @@ function buildFoldedPerimeter(
 			end: point(x, y)
 		}
 	];
-	deckEdges.forEach((edge) => {
+	panelEdges.forEach((edge) => {
 		if (edge.enabled) {
 			release(edge.start, edge.hingeStart, 'perimeter-corner-clearance');
 			release(edge.hingeEnd, edge.end, 'perimeter-corner-clearance');
@@ -269,7 +269,7 @@ function buildFoldedPerimeter(
 		panel({
 			id: `wall-${side}`,
 			outline: [a, b, wb, wa],
-			hinge: { parent: 'panel', a, b, role: 'perimeter-deck-fold', bend: SQUARE }
+			hinge: { parent: 'panel', a, b, role: 'perimeter-fold', bend: SQUARE }
 		});
 		panel({
 			id: `flange-${side}`,
@@ -283,7 +283,7 @@ function buildFoldedPerimeter(
 			},
 			lift: 0.5
 		});
-		score(a, b, 'perimeter-deck-fold');
+		score(a, b, 'perimeter-fold');
 		score(wa, wb, 'perimeter-flange-fold');
 		release(a, wa, 'perimeter-side');
 		release(wa, fa, 'perimeter-flange-chamfer');
@@ -356,17 +356,17 @@ function buildFoldedPerimeter(
 
 /**
  * A rolled edge: a strip of alternating height and depth panels that folds
- * into a closed box section stiffening the deck edge. With five folds the
+ * into a closed box section stiffening the panel edge. With five folds the
  * strip ends in a locking tab that engages a slot cut in the same edge.
  */
 function buildJoistPerimeter(
 	settings: PerimeterSettings,
 	{ release, score, hole, tabbedEdge, panel }: EdgeBuilders
 ): void {
-	const x = settings.deckX;
-	const y = settings.deckY;
-	const w = settings.deckW;
-	const h = settings.deckH;
+	const x = settings.panelX;
+	const y = settings.panelY;
+	const w = settings.panelW;
+	const h = settings.panelH;
 	const sides = joistSides(settings);
 	const panelWidths = joistPanelWidths(settings);
 	const fullStripExtent = panelWidths.reduce((sum, width) => sum + width, 0);
@@ -419,7 +419,7 @@ function buildJoistPerimeter(
 					`joist-fold-${index + 1}`,
 					`joist-fold-${index + 1}:${side}`
 				);
-				// Rolled up, the last panel lies against the underside of the deck.
+				// Rolled up, the last panel lies against the underside of the panel.
 				panel({
 					id: `joist-${side}-${index + 1}`,
 					outline: [

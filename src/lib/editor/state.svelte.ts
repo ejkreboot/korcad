@@ -39,6 +39,7 @@ import {
 	validateDocument,
 	workspaceById
 } from '$lib/features/workspaces.js';
+import { nextSheetName } from '$lib/core/design/sheets.js';
 import { createHistory } from './history.js';
 import type { LinkedFile, SavedFile } from './text-files.js';
 
@@ -127,25 +128,22 @@ export function createEditorState(initial: DesignState = createDefaultDesign()) 
 		canRedo = history.canRedo;
 	}
 
-	/** Whether a workspace needs this sheet, so it may not be renamed or removed. */
-	const protectsSheet = (id: string) =>
-		presentWorkspaces(design).some((candidate) => candidate.protectsSheet(design, id));
-
 	/**
 	 * Adds a sheet and shows it. It is cut on the machine the operator is
-	 * already working on, and drawn in the given workspace, or the active
-	 * sheet's.
+	 * already working on, drawn in the given workspace, or the active sheet's,
+	 * and is of that workspace's first type unless another is given.
 	 */
-	function addSheet(workspaceId: WorkspaceId = activeSheet(design).workspace, name?: string): void {
+	function addSheet(workspaceId: WorkspaceId = activeSheet(design).workspace, type?: string): void {
 		const sheet: Sheet = {
 			id: newId(),
-			name: name ?? workspaceById(workspaceId).newSheetName(design),
+			name: nextSheetName(design.sheets),
 			workspace: workspaceId,
+			type: type ?? workspaceById(workspaceId).sheetTypes[0]!.id,
 			machineProfileId: machine.id
 		};
 		const workspaces =
 			design.workspaces[workspaceId] === undefined
-				? { ...design.workspaces, [workspaceId]: workspaceById(workspaceId).defaults(sheet.id) }
+				? { ...design.workspaces, [workspaceId]: workspaceById(workspaceId).defaults() }
 				: design.workspaces;
 		apply({
 			...design,
@@ -337,23 +335,24 @@ export function createEditorState(initial: DesignState = createDefaultDesign()) 
 		},
 
 		addSheet,
-		/** A sheet its workspace cannot do without is locked. */
-		canEditSheet(id: string) {
-			return !protectsSheet(id);
+		/** Makes a sheet another of its workspace's types, as one undo step. */
+		setSheetType(id: string, type: string) {
+			const sheet = design.sheets.find((candidate) => candidate.id === id);
+			if (sheet && sheet.type !== type) {
+				apply(workspaceById(sheet.workspace).setSheetType(design, id, type));
+			}
 		},
 		renameSheet(id: string, name: string) {
-			if (protectsSheet(id)) return;
 			apply({
 				...design,
 				sheets: design.sheets.map((sheet) => (sheet.id === id ? { ...sheet, name } : sheet))
 			});
 		},
 		/**
-		 * Removes a sheet and every part cut from it. A sheet a workspace cannot
-		 * do without, and the last sheet, stay.
+		 * Removes a sheet and every part cut from it. The last sheet stays.
 		 */
 		removeSheet(id: string) {
-			if (protectsSheet(id) || design.sheets.length < 2) return;
+			if (design.sheets.length < 2) return;
 			const released = presentWorkspaces(design).reduce(
 				(next, candidate) => candidate.releaseSheet(next, id),
 				design

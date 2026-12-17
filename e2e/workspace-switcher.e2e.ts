@@ -22,8 +22,7 @@ type Draft = {
 const draft = async (page: Page) => (await readDraft(page)) as unknown as Draft;
 
 /** The sheets, apart from the settings' own tabs. */
-const sheetTabs = (page: Page) =>
-	page.getByRole('tablist', { name: 'Manufacturing sheets' }).getByRole('tab');
+const sheetTabs = (page: Page) => page.getByRole('tablist', { name: 'Sheets' }).getByRole('tab');
 
 test('switching workspace changes the tools, and packaging is untouched', async ({ page }) => {
 	await gotoEditor(page);
@@ -36,7 +35,7 @@ test('switching workspace changes the tools, and packaging is untouched', async 
 	await switchTo(page, /Flat Parts/);
 
 	// No Flat Parts sheet existed, so one is added and shown.
-	await expect(page.getByRole('tab', { name: 'Sheet 1' })).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByRole('tab', { name: 'Sheet 2' })).toHaveAttribute('aria-selected', 'true');
 	await expect(switcher(page)).toHaveAccessibleName('Workspace: Flat Parts');
 	await expect(page.getByRole('button', { name: 'Part', exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Cutout' })).toHaveCount(0);
@@ -46,13 +45,13 @@ test('switching workspace changes the tools, and packaging is untouched', async 
 	);
 
 	await switchTo(page, /Folded Packaging/);
-	await expect(page.getByRole('tab', { name: 'Deck' })).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByRole('tab', { name: 'Sheet 1' })).toHaveAttribute('aria-selected', 'true');
 	await expect(page.getByRole('button', { name: 'Cutout' })).toBeVisible();
-	await expect(page.getByLabel(/Deck width/)).toHaveValue('18');
+	await expect(page.getByLabel(/Panel width/)).toHaveValue('18');
 
 	// Switching back to Flat Parts reuses the sheet rather than adding another.
 	await switchTo(page, /Flat Parts/);
-	await expect(page.getByRole('tab', { name: /^Sheet/ })).toHaveCount(1);
+	await expect(page.getByRole('tab', { name: /^Sheet/ })).toHaveCount(2);
 	expect((await draft(page)).sheets.map((sheet) => sheet.workspace)).toEqual([
 		'packaging',
 		'flatParts'
@@ -63,8 +62,8 @@ test('starts a new project in a chosen workspace, and undo brings the old one ba
 	page
 }) => {
 	await gotoEditor(page);
-	await page.getByLabel(/Deck width/).fill('12');
-	await page.getByLabel(/Deck width/).blur();
+	await page.getByLabel(/Panel width/).fill('12');
+	await page.getByLabel(/Panel width/).blur();
 
 	page.once('dialog', (dialog) => dialog.accept());
 	await page.getByRole('button', { name: 'File', exact: true }).click();
@@ -85,15 +84,15 @@ test('starts a new project in a chosen workspace, and undo brings the old one ba
 	await expect(page.getByLabel('Tool name')).toHaveValue('Router');
 	await togglePanel(page, 'Tool');
 
-	// Packaging added to a Flat Parts project gets a deck of its own.
+	// Packaging added to a Flat Parts project gets a panel of its own.
 	await switchTo(page, /Folded Packaging/);
-	await expect(page.getByRole('tab', { name: 'Deck' })).toHaveAttribute('aria-selected', 'true');
-	await expect(page.getByLabel(/Deck width/)).toHaveValue('18');
+	await expect(page.getByRole('tab', { name: 'Sheet 2' })).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByLabel(/Panel width/)).toHaveValue('18');
 
 	await page.getByRole('button', { name: 'Undo' }).click();
 	await page.getByRole('button', { name: 'Undo' }).click();
 	await expect(sheetTabs(page)).toHaveCount(1);
-	await expect(page.getByLabel(/Deck width/)).toHaveValue('12');
+	await expect(page.getByLabel(/Panel width/)).toHaveValue('12');
 });
 
 test('keeps the design when a new project is declined', async ({ page }) => {
@@ -120,7 +119,7 @@ test('adds, duplicates, assigns, and deletes machine profiles', async ({ page })
 	await page.getByLabel(/^Cut past material/).fill('0.01');
 	await panel.getByRole('button', { name: 'Duplicate' }).click();
 	await expect(page.getByLabel('Tool name')).toHaveValue('Drag knife copy');
-	// The copy carries every setting, and the deck is now cut on it.
+	// The copy carries every setting, and the panel is now cut on it.
 	await expect(page.getByLabel(/^Cut past material/)).toHaveValue('0.01');
 	await expect(page.getByLabel('Cut with')).toHaveValue((await draft(page)).machineProfiles[1]!.id);
 
@@ -140,7 +139,7 @@ test('adds, duplicates, assigns, and deletes machine profiles', async ({ page })
 	});
 	await panel.getByRole('button', { name: 'Delete' }).click();
 	expect(message).toBe(
-		'Delete the Drag knife tool? Deck will be cut with Drag knife copy instead.'
+		'Delete the Drag knife tool? Sheet 1 will be cut with Drag knife copy instead.'
 	);
 	await expect(page.getByLabel('Tool name')).toHaveValue('Drag knife copy');
 	const saved = await draft(page);

@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { packagingActions } from '$lib/features/packaging/actions.js';
-	import type { Corner, DeckAction } from '$lib/features/packaging/manipulation.js';
+	import type { Corner, PanelAction } from '$lib/features/packaging/manipulation.js';
 	import { supportAssemblyOrigin } from '$lib/features/packaging/mounting.js';
 	import { perimeterBounds } from '$lib/features/packaging/perimeter.js';
 	import { partBounds } from '$lib/features/packaging/parts.js';
-	import { partLabels, pocketLabels } from '$lib/features/packaging/workspace.js';
+	import { partLabels, pocketLabels, trayLabels } from '$lib/features/packaging/workspace.js';
 	import { pocketSheetId } from '$lib/features/packaging/regions.js';
 	import { riserFlatBounds } from '$lib/features/packaging/supports.js';
 	import type { CanvasLayerProps } from '../index.js';
 
 	/**
-	 * Packaging on the 2D canvas: the deck, hit targets for the deck, openings,
+	 * Packaging on the 2D canvas: the panel, hit targets for the panel, openings,
 	 * and supports, their grips and handles, and their names. The attributes on
 	 * hit targets are what `createPackagingCanvas` reads when one is pressed.
 	 */
@@ -23,8 +23,8 @@
 	 * whether this sheet folds all depend on the machine it is cut on.
 	 */
 	const packaging = $derived(actions.view);
-	const isDeckSheet = $derived(design.activeSheetId === packaging.deckSheetId);
-	/** Openings cut into a region of this sheet: the deck's, or a support's net here. */
+	const isInsertSheet = $derived(design.activeSheetId === packaging.insertId);
+	/** Openings cut into a region of this sheet: the panel's, or a support's net here. */
 	const sheetPockets = $derived(
 		packaging.pockets.filter((pocket) => pocketSheetId(packaging, pocket) === design.activeSheetId)
 	);
@@ -51,17 +51,17 @@
 	const outer = $derived(perimeterBounds(packaging));
 	const flip = (y: number) => design.stock.sheetHeight - y;
 
-	// ---- deck handles ------------------------------------------------------
+	// ---- panel handles ------------------------------------------------------
 
-	const deckEdges = $derived.by(() => {
-		const x = packaging.deckX;
-		const y = packaging.deckY;
-		const right = x + packaging.deckW;
-		const top = y + packaging.deckH;
+	const panelEdges = $derived.by(() => {
+		const x = packaging.panelX;
+		const y = packaging.panelY;
+		const right = x + packaging.panelW;
+		const top = y + packaging.panelH;
 		const folded = packaging.perimeterType === 'folded';
-		const wall = (side: 'left' | 'right' | 'bottom' | 'top'): DeckAction =>
-			folded && packaging.perimeterSides[side] ? (`wall-${side}` as DeckAction) : side;
-		const edges: { action: DeckAction; x1: number; y1: number; x2: number; y2: number }[] = [
+		const wall = (side: 'left' | 'right' | 'bottom' | 'top'): PanelAction =>
+			folded && packaging.perimeterSides[side] ? (`wall-${side}` as PanelAction) : side;
+		const edges: { action: PanelAction; x1: number; y1: number; x2: number; y2: number }[] = [
 			{ action: 'left', x1: x, y1: y, x2: x, y2: top },
 			{ action: 'right', x1: right, y1: y, x2: right, y2: top },
 			{ action: 'bottom', x1: x, y1: y, x2: right, y2: y },
@@ -90,20 +90,20 @@
 		return edges;
 	});
 
-	const deckGrips = $derived.by(() => {
+	const panelGrips = $derived.by(() => {
 		const folded = packaging.perimeterType === 'folded';
 		const bounds = folded
 			? outer
 			: {
-					left: packaging.deckX,
-					right: packaging.deckX + packaging.deckW,
-					bottom: packaging.deckY,
-					top: packaging.deckY + packaging.deckH
+					left: packaging.panelX,
+					right: packaging.panelX + packaging.panelW,
+					bottom: packaging.panelY,
+					top: packaging.panelY + packaging.panelH
 				};
 		const long = 22 * screenUnit;
 		const short = 6 * screenUnit;
-		const wall = (side: 'left' | 'right' | 'bottom' | 'top'): DeckAction =>
-			folded && packaging.perimeterSides[side] ? (`wall-${side}` as DeckAction) : side;
+		const wall = (side: 'left' | 'right' | 'bottom' | 'top'): PanelAction =>
+			folded && packaging.perimeterSides[side] ? (`wall-${side}` as PanelAction) : side;
 		const midX = (bounds.left + bounds.right) / 2;
 		const midY = (bounds.bottom + bounds.top) / 2;
 		return [
@@ -134,8 +134,19 @@
 			: null
 	);
 
+	const rounds = $derived(
+		new Map(
+			sheetPockets
+				.filter((pocket) => pocket.shape === 'ellipse' && !pocket.labelOffset)
+				.map((pocket) => [
+					`pocket-${pocket.id}`,
+					{ x: pocket.x + pocket.w / 2, y: pocket.y + pocket.h / 2 }
+				])
+		)
+	);
 	const labels = $derived([
 		...pocketLabels(design, design.activeSheetId),
+		...trayLabels(design, design.activeSheetId),
 		...(packaging.fabricationMode === 'knife'
 			? sheetSupports.map((support) => {
 					const bounds = riserFlatBounds(support, packaging);
@@ -152,43 +163,43 @@
 </script>
 
 {#if plane === 'under'}
-	{#if isDeckSheet}
+	{#if isInsertSheet}
 		<rect
-			class="deck-area"
-			x={packaging.deckX}
-			y={packaging.deckY}
-			width={packaging.deckW}
-			height={packaging.deckH}
+			class="panel-area"
+			x={packaging.panelX}
+			y={packaging.panelY}
+			width={packaging.panelW}
+			height={packaging.panelH}
 		/>
 	{/if}
 {:else if plane === 'over'}
-	{#if isDeckSheet && !drawing}
-		<!-- Deck move surface sits under the openings so they win the hit test. -->
+	{#if isInsertSheet && !drawing}
+		<!-- Panel move surface sits under the openings so they win the hit test. -->
 		<rect
 			class="hit-target"
-			data-deck-action="move"
-			x={packaging.deckX}
-			y={packaging.deckY}
-			width={packaging.deckW}
-			height={packaging.deckH}
+			data-panel-action="move"
+			x={packaging.panelX}
+			y={packaging.panelY}
+			width={packaging.panelW}
+			height={packaging.panelH}
 		/>
 	{/if}
 
-	{#if isDeckSheet && !drawing}
+	{#if isInsertSheet && !drawing}
 		{#each trays as tray (tray.id)}
 			{@const origin = supportAssemblyOrigin(tray, packaging.supports)}
 			<rect
 				class="hit-target"
 				data-support-placement={tray.id}
-				x={packaging.deckX + origin.x}
-				y={packaging.deckY + origin.y}
+				x={packaging.panelX + origin.x}
+				y={packaging.panelY + origin.y}
 				width={tray.w}
 				height={tray.d}
 			/>
 		{/each}
 	{/if}
 
-	{#if !isDeckSheet && !drawing}
+	{#if !drawing}
 		{#each sheetSupports as support (support.id)}
 			{@const bounds = riserFlatBounds(support, packaging)}
 			<rect
@@ -233,21 +244,21 @@
 		{/each}
 	{/if}
 
-	{#if isDeckSheet && !drawing}
-		{#each deckEdges as edge (edge.action + edge.x1 + edge.y1 + edge.x2 + edge.y2)}
+	{#if isInsertSheet && !drawing}
+		{#each panelEdges as edge (edge.action + edge.x1 + edge.y1 + edge.x2 + edge.y2)}
 			<line
-				class="deck-edge-hit"
-				data-deck-action={edge.action}
+				class="panel-edge-hit"
+				data-panel-action={edge.action}
 				x1={edge.x1}
 				y1={edge.y1}
 				x2={edge.x2}
 				y2={edge.y2}
 			/>
 		{/each}
-		{#each deckGrips as grip (grip.action)}
+		{#each panelGrips as grip (grip.action)}
 			<rect
-				class="deck-edge-handle"
-				data-deck-action={grip.action}
+				class="panel-edge-handle"
+				data-panel-action={grip.action}
 				x={grip.x}
 				y={grip.y}
 				width={grip.w}
@@ -335,13 +346,25 @@
 	{/if}
 {:else}
 	{#each labels as label (label.key)}
-		<text class="component-label" x={label.x} y={flip(label.y)}>{label.name}</text>
+		{@const round = rounds.get(label.key)}
+		<!-- A round opening has no corner to name it at, so its name goes across its middle. -->
+		<text
+			class="component-label"
+			class:centred={round !== undefined}
+			x={round?.x ?? label.x}
+			y={flip(round?.y ?? label.y)}>{label.name}</text
+		>
 	{/each}
 {/if}
 
 <style>
-	/* Transparent, like the flaps, so the grid reads through the deck. */
-	.deck-area {
+	.centred {
+		text-anchor: middle;
+		dominant-baseline: central;
+	}
+
+	/* Transparent, like the flaps, so the grid reads through the panel. */
+	.panel-area {
 		fill: none;
 		stroke: var(--ink-faint);
 		stroke-width: 0.8;
@@ -350,26 +373,26 @@
 		pointer-events: none;
 	}
 
-	.deck-edge-hit {
+	.panel-edge-hit {
 		stroke: transparent;
 		stroke-width: calc(9px / var(--vs));
 		vector-effect: none;
 	}
 
-	.deck-edge-handle {
+	.panel-edge-handle {
 		fill: var(--surface);
 		stroke: var(--accent);
 		stroke-width: 1.1;
 		vector-effect: non-scaling-stroke;
 	}
 
-	[data-deck-action$='left'],
-	[data-deck-action$='right'] {
+	[data-panel-action$='left'],
+	[data-panel-action$='right'] {
 		cursor: ew-resize;
 	}
 
-	[data-deck-action$='top'],
-	[data-deck-action$='bottom'],
+	[data-panel-action$='top'],
+	[data-panel-action$='bottom'],
 	.support-height-handle {
 		cursor: ns-resize;
 	}
@@ -381,10 +404,10 @@
 		vector-effect: non-scaling-stroke;
 	}
 
-	:global(.drawing.panning) [data-deck-action],
+	:global(.drawing.panning) [data-panel-action],
 	:global(.drawing.panning) [data-pocket],
 	:global(.drawing.panning) [data-support],
-	:global(.drawing.draw-mode) [data-deck-action] {
+	:global(.drawing.draw-mode) [data-panel-action] {
 		pointer-events: none;
 	}
 </style>

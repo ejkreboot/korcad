@@ -9,16 +9,24 @@ import {
 	foldAllowanceLabel,
 	panelClamped
 } from '$lib/features/packaging/fold.js';
-import { view, patchDesign, withMachine } from '../../support/designs.js';
+import { baseDesign, view, patchDesign, withMachine } from '../../support/designs.js';
 import { serializeDesign } from '$lib/core/export/design-file.js';
 import { parseDesign } from '$lib/features/document.js';
 import { DESIGN_FORMAT, DESIGN_VERSION } from '$lib/core/constants.js';
 import { machineProfileFor } from '$lib/core/design/machine.js';
 
-/** A minimal current document: one packaging deck and whatever packaging data is given. */
+/** A minimal current document: one packaging panel and whatever packaging data is given. */
 const saved = (packaging: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({
-	sheets: [{ id: 'deck', name: 'Deck', workspace: 'packaging', machineProfileId: 'default' }],
-	workspaces: { packaging: { deckSheetId: 'deck', ...packaging } },
+	sheets: [
+		{
+			id: 'deck',
+			name: 'Panel',
+			workspace: 'packaging',
+			type: 'insert',
+			machineProfileId: 'default'
+		}
+	],
+	workspaces: { packaging: { inserts: [{ sheetId: 'deck' }], ...packaging } },
 	...extra
 });
 
@@ -49,7 +57,7 @@ describe('normalization', () => {
 	});
 
 	it('keeps label offsets across a JSON roundtrip', () => {
-		const design = patchDesign(createDefaultDesign(), {
+		const design = patchDesign(baseDesign(), {
 			pockets: packagingData(
 				normalizeState(
 					saved({ pockets: [{ id: 'p', name: 'Tablet', labelOffset: { x: 12, y: -7 } }] })
@@ -68,8 +76,8 @@ describe('normalization', () => {
 			supportId: 'p',
 			offset: 3
 		});
-		expect(supportRead({ mount: { anchor: 'deck-underside', offset: 0 } })?.mount).toEqual({
-			anchor: 'deck-underside',
+		expect(supportRead({ mount: { anchor: 'panel-underside', offset: 0 } })?.mount).toEqual({
+			anchor: 'panel-underside',
 			offset: 0
 		});
 	});
@@ -80,7 +88,7 @@ describe('normalization', () => {
 			anchor: 'box-floor',
 			offset: 0
 		});
-		expect(supportRead({ kind: 'tray' })?.mount.anchor).toBe('deck-underside');
+		expect(supportRead({ kind: 'tray' })?.mount.anchor).toBe('panel-underside');
 	});
 
 	it('takes a saved height as fixed unless the file says it spans', () => {
@@ -92,7 +100,7 @@ describe('normalization', () => {
 		expect(supportRead({ kind: undefined, flatX: 100, flatY: 100 })?.flatY).toBe(100);
 	});
 
-	it('restores a deck sheet and a valid active sheet', () => {
+	it('restores an insert sheet and a valid active sheet', () => {
 		const design = normalizeState(
 			saved(
 				{},
@@ -102,6 +110,7 @@ describe('normalization', () => {
 							id: 'parts',
 							name: 'Parts',
 							workspace: 'packaging',
+							type: 'parts',
 							machineProfileId: DEFAULT_MACHINE_PROFILE_ID
 						}
 					],
@@ -115,22 +124,22 @@ describe('normalization', () => {
 
 	it('gives a packaging sheet its data even when the namespace is missing', () => {
 		const design = normalizeState({ ...saved(), workspaces: {} });
-		expect(design.workspaces.packaging?.deckSheetId).toBe('deck');
+		expect(design.workspaces.packaging?.inserts[0]?.sheetId).toBe('deck');
 	});
 
 	it('re-tags a sheet whose workspace this build does not know', () => {
 		const design = normalizeState({
-			sheets: [{ id: 'deck', name: 'Deck', workspace: 'embroidery' }],
+			sheets: [{ id: 'deck', name: 'Panel', workspace: 'embroidery' }],
 			workspaces: {}
 		});
 		expect(design.sheets[0]?.workspace).toBe('packaging');
 	});
 
-	it('follows a deck sheet with any id', () => {
+	it('follows an insert sheet with any id', () => {
 		const design = normalizeState({
 			sheets: [{ id: 'blank-a', name: 'Blank', workspace: 'packaging' }],
 			activeSheetId: 'blank-a',
-			workspaces: { packaging: { deckSheetId: 'blank-a' } }
+			workspaces: { packaging: { inserts: [{ sheetId: 'blank-a' }] } }
 		});
 		expect(design.sheets.map((sheet) => sheet.id)).toEqual(['blank-a']);
 		expect(design.activeSheetId).toBe('blank-a');
@@ -146,7 +155,13 @@ describe('machine profiles in a saved document', () => {
 				{
 					machineProfiles: [{ id: 'real', name: 'Real' }],
 					sheets: [
-						{ id: 'deck', name: 'Deck', workspace: 'packaging', machineProfileId: 'missing' }
+						{
+							id: 'deck',
+							name: 'Panel',
+							workspace: 'packaging',
+							type: 'insert',
+							machineProfileId: 'missing'
+						}
 					]
 				}
 			)

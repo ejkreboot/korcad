@@ -6,7 +6,6 @@ import { evaluate } from '$lib/core/fold/formula.js';
 import { parseDesign } from '$lib/features/document.js';
 import { packagingActions, removePart } from '$lib/features/packaging/actions.js';
 import { buildAssembly } from '$lib/features/packaging/assembly.js';
-import { createPocket } from '$lib/features/packaging/defaults.js';
 import { insertBounds } from '$lib/features/packaging/enclosure.js';
 import { packagingGcode } from '$lib/features/packaging/gcode.js';
 import { allGeometry } from '$lib/features/packaging/model.js';
@@ -23,7 +22,7 @@ import { packagingData, withPackaging } from '$lib/features/packaging/view.js';
 import { PACKAGING_WORKSPACE, validateDocument } from '$lib/features/workspaces.js';
 import { createEditorState } from '$lib/editor/state.svelte.js';
 import { messages } from '../../support/diagnostics.js';
-import { makeDesign, view } from '../../support/designs.js';
+import { createPocket, makeDesign, view } from '../../support/designs.js';
 
 let ids = 0;
 const newId = () => `id-${++ids}`;
@@ -160,7 +159,7 @@ describe('made up', () => {
 
 describe('a part in the document', () => {
 	it('goes on a sheet with room for it, turning or adding one when it must', () => {
-		const small = addPart(makeDesign({ deckW: 100, deckH: 100 }), template('pad'), newId);
+		const small = addPart(makeDesign({ panelW: 100, panelH: 100 }), template('pad'), newId);
 		expect(small.part.sheetId).toBe('deck');
 		expect(validateDocument(small.design)).toEqual([]);
 		const crowded = addPart(makeDesign(), template('pad'), newId);
@@ -168,8 +167,8 @@ describe('a part in the document', () => {
 		expect(crowded.part.sheetId).toBe(crowded.design.sheets[1]!.id);
 		const long = addPart(
 			makeDesign({
-				deckW: 60,
-				deckH: 60,
+				panelW: 60,
+				panelH: 60,
 				perimeterType: 'plain',
 				sheetWidth: 400,
 				sheetHeight: 700
@@ -189,8 +188,8 @@ describe('a part in the document', () => {
 			);
 		expect(reasons({ L: 0 })[0]).toContain('has no size');
 		expect(reasons({ L: 5000 })[0]).toContain('does not fit its sheet');
-		const onDeck = updatePart(design, part.id, { flatX: 200, flatY: 200 });
-		expect(messages(validateDocument(onDeck))[0]).toContain('overlaps the top deck');
+		const onPanel = updatePart(design, part.id, { flatX: 200, flatY: 200 });
+		expect(messages(validateDocument(onPanel))[0]).toContain('overlaps the top panel');
 	});
 
 	it('keeps its corner when its size changes, and stays on the sheet', () => {

@@ -1,27 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { packagingData } from '$lib/features/packaging/view.js';
 import { SHEET } from '$lib/core/constants.js';
 import { DEFAULT_MACHINE_PROFILE_ID } from '$lib/core/design/defaults.js';
 import { supportDefaults } from '$lib/features/packaging/defaults.js';
-import { createDefaultDesign } from '$lib/features/document.js';
 import type { DesignState } from '$lib/core/design/types.js';
 import type { Support } from '$lib/features/packaging/types.js';
 import {
 	CUTOUT_PRESETS,
 	SUPPORT_PRESETS,
 	createPocketFromPreset,
+	type CutoutPreset,
 	createSupportFromPreset,
-	presetDrawsOnDeck,
+	presetDrawsOnPanel,
 	supportKindForPreset
 } from '$lib/features/packaging/presets.js';
 import { constrainSupportFlat, placeSupport } from '$lib/features/packaging/placement.js';
 import { riserFlatBounds } from '$lib/features/packaging/supports.js';
 import { allGeometry } from '$lib/features/packaging/model.js';
-import { view, patchDesign } from '../../support/designs.js';
+import { baseDesign, view, patchDesign, flatData } from '../../support/designs.js';
 import { validate } from '$lib/features/packaging/validation.js';
 
+/** A preset drawn on the first insert's panel. */
+const pocketFrom = (...args: readonly [CutoutPreset, typeof rect, string, number]) =>
+	createPocketFromPreset(...args, { kind: 'panel', sheetId: 'deck' });
 const rect = { x: 200, y: 200, w: 120, h: 90 };
-const design = createDefaultDesign();
+const design = baseDesign();
 
 describe('cutout presets', () => {
 	it('offers a distinct semantic type for every preset', () => {
@@ -29,11 +31,11 @@ describe('cutout presets', () => {
 	});
 
 	it('gives a plain rectangle no walls and a folded pocket four', () => {
-		const plain = createPocketFromPreset('rectangle', rect, 'a', 1);
+		const plain = pocketFrom('rectangle', rect, 'a', 1);
 		expect(plain.purpose).toBe('product');
 		expect(Object.values(plain.sides).every((on) => !on)).toBe(true);
 
-		const folded = createPocketFromPreset('folded', rect, 'b', 1);
+		const folded = pocketFrom('folded', rect, 'b', 1);
 		expect(folded.purpose).toBe('product');
 		expect(Object.values(folded.sides).every((on) => on)).toBe(true);
 		expect(folded.flangeEnabled).toBe(true);
@@ -41,12 +43,12 @@ describe('cutout presets', () => {
 
 	it('keeps the preset identity as the purpose for functional openings', () => {
 		for (const preset of ['slot', 'cable', 'registration', 'ellipse', 'rounded'] as const) {
-			expect(createPocketFromPreset(preset, rect, 'p', 1).purpose).toBe(preset);
+			expect(pocketFrom(preset, rect, 'p', 1).purpose).toBe(preset);
 		}
 	});
 
 	it('forces a registration hole square so it locates in both axes', () => {
-		const hole = createPocketFromPreset('registration', rect, 'p', 1);
+		const hole = pocketFrom('registration', rect, 'p', 1);
 		expect(hole.w).toBe(hole.h);
 		expect(hole.w).toBe(Math.min(rect.w, rect.h));
 		// It stays centred on what was drawn.
@@ -54,14 +56,14 @@ describe('cutout presets', () => {
 	});
 
 	it('maps presets onto drawable shapes', () => {
-		expect(createPocketFromPreset('ellipse', rect, 'p', 1).shape).toBe('ellipse');
-		expect(createPocketFromPreset('slot', rect, 'p', 1).shape).toBe('rounded');
-		expect(createPocketFromPreset('rectangle', rect, 'p', 1).shape).toBe('rectangle');
+		expect(pocketFrom('ellipse', rect, 'p', 1).shape).toBe('ellipse');
+		expect(pocketFrom('slot', rect, 'p', 1).shape).toBe('rounded');
+		expect(pocketFrom('rectangle', rect, 'p', 1).shape).toBe('rectangle');
 	});
 
 	it('produces geometry that validates', () => {
 		const withPocket: DesignState = patchDesign(design, {
-			pockets: [createPocketFromPreset('folded', { x: 200, y: 200, w: 200, h: 150 }, 'p', 1)]
+			pockets: [pocketFrom('folded', { x: 200, y: 200, w: 200, h: 150 }, 'p', 1)]
 		});
 		expect(validate(withPocket)).toEqual([]);
 		expect(allGeometry(withPocket).paths.some((path) => path.role === 'top-fold')).toBe(true);
@@ -83,17 +85,17 @@ describe('support presets', () => {
 		expect(createSupportFromPreset('riser-glue', rect, 'r', 1, context).cornerClosure).toBe('glue');
 	});
 
-	it('only draws a tray on the deck, since it needs a deck opening', () => {
-		expect(presetDrawsOnDeck('tray')).toBe(true);
-		expect(presetDrawsOnDeck('riser-glue')).toBe(false);
+	it('only draws a tray on the panel, since it needs a panel opening', () => {
+		expect(presetDrawsOnPanel('tray')).toBe(true);
+		expect(presetDrawsOnPanel('riser-glue')).toBe(false);
 	});
 
-	it('positions a tray by where it was drawn on the deck', () => {
+	it('positions a tray by where it was drawn on the panel', () => {
 		const tray = createSupportFromPreset('tray', rect, 't', 1, context);
 		expect(tray.kind).toBe('tray');
-		expect(tray.assemblyX).toBe(rect.x - packagingData(design).deckX);
-		expect(tray.assemblyY).toBe(rect.y - packagingData(design).deckY);
-		expect(tray.mount).toEqual({ anchor: 'deck-underside', offset: 0 });
+		expect(tray.assemblyX).toBe(rect.x - flatData(design).panelX);
+		expect(tray.assemblyY).toBe(rect.y - flatData(design).panelY);
+		expect(tray.mount).toEqual({ anchor: 'panel-underside', offset: 0 });
 	});
 
 	it('lays a riser out where it was drawn on its own sheet', () => {
@@ -110,7 +112,7 @@ describe('support presets', () => {
 
 describe('support placement', () => {
 	const support = (overrides: Partial<Support> = {}): Support => ({
-		...supportDefaults(),
+		...supportDefaults('deck'),
 		kind: 'riser',
 		id: 'r',
 		name: 'Riser',
@@ -121,7 +123,7 @@ describe('support placement', () => {
 		...overrides
 	});
 
-	it('places a net in free space clear of the deck blank', () => {
+	it('places a net in free space clear of the insert blank', () => {
 		const placed = placeSupport(support(), view(design), () => 'new-sheet');
 		const bounds = riserFlatBounds(
 			{ ...support(), flatX: placed.flatX, flatY: placed.flatY },
@@ -140,15 +142,16 @@ describe('support placement', () => {
 		// The new sheet is cut on the same machine as the one it was drawn from.
 		expect(placed.newSheet).toEqual({
 			id: 'new-sheet',
-			name: 'Parts 1',
+			name: 'Sheet 1',
 			workspace: 'packaging',
+			type: 'parts',
 			machineProfileId: DEFAULT_MACHINE_PROFILE_ID
 		});
 		expect(placed.sheetId).toBe('new-sheet');
 	});
 
 	it('does not treat the support being placed as its own obstacle', () => {
-		// A parts sheet carries no deck blank, so the only candidate obstacle is
+		// A parts sheet carries no insert blank, so the only candidate obstacle is
 		// the support itself; re-placing it must still find room.
 		const existing = support({ sheetId: 'parts', flatX: 200, flatY: 200 });
 		const withSelf: DesignState = patchDesign(design, {
@@ -158,6 +161,7 @@ describe('support placement', () => {
 					id: 'parts',
 					name: 'Parts 1',
 					workspace: 'packaging',
+					type: 'parts',
 					machineProfileId: DEFAULT_MACHINE_PROFILE_ID
 				}
 			],
@@ -178,6 +182,7 @@ describe('support placement', () => {
 					id: 'parts',
 					name: 'Parts 1',
 					workspace: 'packaging',
+					type: 'parts',
 					machineProfileId: DEFAULT_MACHINE_PROFILE_ID
 				}
 			],

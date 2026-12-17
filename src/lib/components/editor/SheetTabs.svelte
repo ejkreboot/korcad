@@ -1,33 +1,52 @@
 <script lang="ts">
+	import Icon from '$lib/components/icons/Icon.svelte';
+	import type { Sheet } from '$lib/core/design/types.js';
 	import type { EditorState } from '$lib/editor/state.svelte.js';
-	import { WORKSPACES, workspaceById } from '$lib/features/workspaces.js';
+	import { workspaceById, WORKSPACES } from '$lib/features/workspaces.js';
 
+	/** The sheets the design is cut from, each marked with what it is for, and adding, changing, and deleting them. */
 	let { editor }: { editor: EditorState } = $props();
 
 	let renaming = $state<string | null>(null);
-	let adding = $state(false);
+	let open = $state<'add' | 'sheet' | null>(null);
+
+	const sheets = $derived(editor.design.sheets);
+	const typesOf = (sheet: Sheet) => workspaceById(sheet.workspace).sheetTypes;
+	const typeOf = (sheet: Sheet) =>
+		typesOf(sheet).find((type) => type.id === sheet.type) ?? typesOf(sheet)[0]!;
 
 	function commitRename(id: string, value: string): void {
 		const name = value.trim();
 		if (name) editor.renameSheet(id, name);
 		renaming = null;
 	}
+
+	/** Runs a menu's command and shuts the menu. */
+	const choose = (command: () => void) => () => {
+		open = null;
+		command();
+	};
 </script>
 
 <svelte:window
 	onpointerdown={(event) => {
-		if (!(event.target as HTMLElement)?.closest('.menu-host')) adding = false;
+		if (!(event.target as HTMLElement)?.closest('.menu-host')) open = null;
+	}}
+	onkeydown={(event) => {
+		if (event.key === 'Escape') open = null;
 	}}
 />
 
-<div class="sheet-tabs" role="tablist" aria-label="Manufacturing sheets">
-	{#each editor.design.sheets as sheet (sheet.id)}
+<div class="sheet-tabs" role="tablist" aria-label="Sheets">
+	{#each sheets as sheet (sheet.id)}
 		{@const active = sheet.id === editor.design.activeSheetId}
-		<div class="sheet-tab" class:active>
+		{@const type = typeOf(sheet)}
+		<div class="sheet-tab menu-host" class:active>
 			{#if renaming === sheet.id}
 				<!-- svelte-ignore a11y_autofocus -->
 				<input
 					class="sheet-rename"
+					aria-label="Sheet name"
 					autofocus
 					value={sheet.name}
 					onblur={(event) => commitRename(sheet.id, event.currentTarget.value)}
@@ -39,23 +58,61 @@
 			{:else}
 				<button
 					role="tab"
+					aria-label={sheet.name}
 					aria-selected={active}
-					title="{sheet.name} · {workspaceById(sheet.workspace).label}"
+					title="{sheet.name}, {type.label.toLowerCase()}"
 					onclick={() => editor.setActiveSheet(sheet.id)}
-					ondblclick={() => editor.canEditSheet(sheet.id) && (renaming = sheet.id)}
+					ondblclick={() => (renaming = sheet.id)}
 				>
+					<Icon name={type.icon} size={15} />
 					{sheet.name}
 				</button>
-				{#if editor.canEditSheet(sheet.id) && active}
+				{#if active}
 					<button
-						class="sheet-close"
-						aria-label="Delete {sheet.name} and the supports cut from it"
-						title="Delete sheet"
-						onclick={() => editor.removeSheet(sheet.id)}
+						class="sheet-more"
+						aria-haspopup="menu"
+						aria-expanded={open === 'sheet'}
+						aria-label="{sheet.name} options"
+						title="Type, name, and more"
+						onclick={() => (open = open === 'sheet' ? null : 'sheet')}
 					>
-						×
+						<Icon name="expand_more" size={15} />
 					</button>
 				{/if}
+			{/if}
+			{#if active && open === 'sheet'}
+				<div class="menu wide" role="menu">
+					{#if typesOf(sheet).length > 1}
+						<p class="menu-title">This sheet is</p>
+						{#each typesOf(sheet) as option (option.id)}
+							<button
+								role="menuitemradio"
+								aria-checked={option.id === sheet.type}
+								onclick={choose(() => editor.setSheetType(sheet.id, option.id))}
+							>
+								<Icon name={option.icon} size={18} />
+								<span>
+									<strong>{option.label}</strong>
+									<small>{option.description}</small>
+								</span>
+							</button>
+						{/each}
+						<div class="menu-separator"></div>
+					{/if}
+					<button role="menuitem" onclick={choose(() => (renaming = sheet.id))}>
+						<span><strong>Rename</strong></span>
+					</button>
+					<button
+						role="menuitem"
+						disabled={sheets.length < 2}
+						onclick={choose(() => editor.removeSheet(sheet.id))}
+					>
+						<span>
+							<strong>Delete {sheet.name}</strong>
+							<small>With everything cut from it</small>
+						</span>
+					</button>
+				</div>
 			{/if}
 		</div>
 	{/each}
@@ -63,28 +120,26 @@
 		<button
 			class="sheet-add"
 			aria-haspopup="menu"
-			aria-expanded={adding}
+			aria-expanded={open === 'add'}
 			aria-label="Add a sheet"
-			title="Add sheet"
-			onclick={() => (adding = !adding)}
+			title="Add a sheet"
+			onclick={() => (open = open === 'add' ? null : 'add')}
 		>
-			+
+			<Icon name="add" size={17} />
 		</button>
-		{#if adding}
-			<div class="menu" role="menu">
+		{#if open === 'add'}
+			<div class="menu wide" role="menu">
+				<p class="menu-title">Add a sheet</p>
 				{#each WORKSPACES as workspace (workspace.id)}
-					<button
-						role="menuitem"
-						onclick={() => {
-							adding = false;
-							editor.addSheet(workspace.id);
-						}}
-					>
-						<span>
-							<strong>{workspace.label} sheet</strong>
-							<small>{workspace.newSheetName(editor.design)}</small>
-						</span>
-					</button>
+					{#each workspace.sheetTypes as type (type.id)}
+						<button role="menuitem" onclick={choose(() => editor.addSheet(workspace.id, type.id))}>
+							<Icon name={type.icon} size={18} />
+							<span>
+								<strong>{type.label}</strong>
+								<small>{type.description}</small>
+							</span>
+						</button>
+					{/each}
 				{/each}
 			</div>
 		{/if}

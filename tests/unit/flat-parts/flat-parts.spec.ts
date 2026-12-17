@@ -296,7 +296,7 @@ describe('the flat parts document', () => {
 	it('gives every Flat Parts sheet an entry and drops data for any other sheet', () => {
 		const design = flatPartsDesign();
 		const raw = JSON.parse(serializeDesign(design));
-		raw.design.workspaces.flatParts.sheets.deck = { entities: [] };
+		raw.design.workspaces.flatParts.sheets.panel = { entities: [] };
 		raw.design.workspaces.flatParts.sheets.gone = { entities: [] };
 		raw.design.sheets.push({
 			id: 'blank',
@@ -518,10 +518,8 @@ describe('flat parts manipulation', () => {
 });
 
 describe('the flat parts registry entry', () => {
-	it('protects no sheet, names new sheets, and frames an entity only on its sheet', () => {
+	it('frames an entity only on its sheet', () => {
 		const design = flatPartsDesign();
-		expect(FLAT_PARTS_WORKSPACE.protectsSheet(design, 'sheet')).toBe(false);
-		expect(FLAT_PARTS_WORKSPACE.newSheetName(design)).toBe('Sheet 2');
 		expect(FLAT_PARTS_WORKSPACE.selectionExists(design, { kind: 'hole', id: 'bore' })).toBe(true);
 		expect(FLAT_PARTS_WORKSPACE.selectionExists(design, { kind: 'profile', id: 'bore' })).toBe(
 			false

@@ -42,7 +42,7 @@ test('saves the material to a preset, says when it has changed, and opens it aga
 	const group = 'Material preset file';
 	await expect(page.getByText('No preset file.')).toBeVisible();
 
-	await page.getByLabel('Thickness (in)', { exact: true }).fill('0.25');
+	await page.getByLabel('Thickness', { exact: true }).fill('0.25');
 	await page.getByLabel('Grain direction').selectOption('x');
 	const saved = await saveFile(page, 'Save', group, 'birch quarter');
 	expect(saved.name).toBe('birch quarter.korcad-material.json');
@@ -59,7 +59,7 @@ test('saves the material to a preset, says when it has changed, and opens it aga
 	const panel = page.locator('.file-link').first();
 	await expect(panel).toContainText('birch quarter.korcad-material.json');
 	await expect(panel).not.toContainText('Unsaved changes');
-	await page.getByLabel('Thickness (in)', { exact: true }).fill('0.125');
+	await page.getByLabel('Thickness', { exact: true }).fill('0.125');
 	await expect(panel).toContainText('Unsaved changes');
 
 	// The link survives a reload, and still knows what the file held.
@@ -73,11 +73,11 @@ test('saves the material to a preset, says when it has changed, and opens it aga
 	await expect(page.locator('.panel-badge').first()).toHaveText('unsaved');
 
 	await openFile(page, group, 'birch quarter.korcad-material.json', saved.text);
-	await expect(page.getByLabel('Thickness (in)', { exact: true })).toHaveValue('0.25');
+	await expect(page.getByLabel('Thickness', { exact: true })).toHaveValue('0.25');
 	await expect(page.locator('.file-link').first()).not.toContainText('Unsaved changes');
 
 	// Saving again writes to the linked name without asking.
-	await page.getByLabel('Tab width (in)').fill('0.2');
+	await page.getByLabel('Tab width').fill('0.2');
 	expect((await saveFile(page, 'Save', group)).name).toBe('birch quarter.korcad-material.json');
 	await expect(page.locator('.file-link').first()).not.toContainText('Unsaved changes');
 

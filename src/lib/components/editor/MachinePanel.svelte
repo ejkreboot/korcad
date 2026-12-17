@@ -158,12 +158,16 @@
 			}}
 		>
 			<label class="field">
-				X ({unitLabel})
-				<input type="number" step="any" bind:value={goX} aria-label="Go to X" />
+				X
+				<span class="measure" data-unit={unitLabel}
+					><input type="number" step="any" bind:value={goX} aria-label="Go to X" /></span
+				>
 			</label>
 			<label class="field">
-				Y ({unitLabel})
-				<input type="number" step="any" bind:value={goY} aria-label="Go to Y" />
+				Y
+				<span class="measure" data-unit={unitLabel}
+					><input type="number" step="any" bind:value={goY} aria-label="Go to Y" /></span
+				>
 			</label>
 			<button
 				class="button"
@@ -270,11 +274,7 @@
 	}
 
 	.machine-origin {
-		justify-content: flex-start;
 		margin-top: 10px;
-		padding: 6px 9px;
-		text-align: left;
-		text-transform: none;
 	}
 
 	.machine-disconnect {

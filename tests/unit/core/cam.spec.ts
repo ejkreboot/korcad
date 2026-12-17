@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { packagingData } from '$lib/features/packaging/view.js';
 import { point } from '$lib/core/geometry/primitives.js';
 import { shapeOutline } from '$lib/core/geometry/outline.js';
 import { round } from '$lib/core/units.js';
-import { createDefaultDesign } from '$lib/features/document.js';
 import type { DesignPath, DesignState } from '$lib/core/design/types.js';
 import { compensatedPoints, toolpathPoints } from '$lib/core/cam/compensation.js';
 import { machiningStage, plannedToolpaths } from '$lib/core/cam/routing.js';
@@ -13,7 +11,7 @@ import { simulationMoves } from '$lib/core/cam/simulation.js';
 import { allGeometry } from '$lib/features/packaging/model.js';
 import { validate } from '$lib/features/packaging/validation.js';
 import { validateDocument } from '$lib/features/workspaces.js';
-import { view, withMachine, patchDesign } from '../../support/designs.js';
+import { baseDesign, view, withMachine, patchDesign, flatData } from '../../support/designs.js';
 import { intent } from '../../support/paths.js';
 
 const line = (
@@ -33,7 +31,7 @@ const gcodeFor = (design: DesignState, operation: 'all' | 'cut' | 'crease' = 'al
 	packagingGcode(allGeometry(design).paths, view(design), operation);
 
 describe('knife program', () => {
-	const design = createDefaultDesign();
+	const design = baseDesign();
 
 	it('is valid, keeps the spindle off, scores before cutting, and returns home', () => {
 		expect(validate(design)).toEqual([]);
@@ -77,7 +75,7 @@ describe('operation split', () => {
 		expect(pathOperation(foldPath)).toBe('crease');
 		expect(pathOperation(downPath)).toBe('cut');
 
-		const design = createDefaultDesign();
+		const design = baseDesign();
 		const crease = packagingGcode(paths, view(design), 'crease');
 		const cut = packagingGcode(paths, view(design), 'cut');
 		expect(simulationMoves(crease, view(design)).some((move) => move.type === 'score-up')).toBe(
@@ -93,14 +91,14 @@ describe('operation split', () => {
 	});
 
 	it('runs a creasing wheel on the nominal line but still offsets the knife', () => {
-		const design = withMachine(createDefaultDesign(), { scoreTool: 'crease' });
+		const design = withMachine(baseDesign(), { scoreTool: 'crease' });
 		expect(toolpathPoints(foldPath, view(design), 'crease')[0]?.x).toBe(10);
 		expect(toolpathPoints(downPath, view(design), 'cut')[0]!.x).toBeGreaterThan(10);
 	});
 });
 
 describe('simulator', () => {
-	const design = createDefaultDesign();
+	const design = baseDesign();
 
 	it('respects modal coordinates, modal feed, and explicit dwell', () => {
 		expect(simulationMoves('G1 X10 F600\nG1 Y10\nG4 P2', view(design)).at(-1)?.end).toBe(4);
@@ -109,13 +107,13 @@ describe('simulator', () => {
 });
 
 describe('router program', () => {
-	const design = withMachine(createDefaultDesign(), { fabricationMode: 'router' });
+	const design = withMachine(baseDesign(), { fabricationMode: 'router' });
 
-	it('is valid, dwells for spindle spin-up, and compensates outside the deck', () => {
+	it('is valid, dwells for spindle spin-up, and compensates outside the panel', () => {
 		expect(validate(design)).toEqual([]);
 		const moves = simulationMoves(gcodeFor(design), view(design));
 		expect(moves.filter((move) => move.type === 'dwell')[0]?.end).toBe(2);
-		expect(moves.some((move) => move.b.x < packagingData(design).deckX && move.b.x > 0)).toBe(true);
+		expect(moves.some((move) => move.b.x < flatData(design).panelX && move.b.x > 0)).toBe(true);
 	});
 });
 
@@ -123,20 +121,18 @@ describe('validation gates export', () => {
 	it.each(['cutFeed', 'scoreFeed', 'plungeFeed', 'cornerStep', 'safeZ'] as const)(
 		'blocks a zero %s on the machine profile',
 		(field) => {
-			const broken = withMachine(createDefaultDesign(), { [field]: 0 });
+			const broken = withMachine(baseDesign(), { [field]: 0 });
 			expect(validateDocument(broken).length).toBeGreaterThan(0);
 		}
 	);
 
 	it('blocks a zero material thickness', () => {
-		expect(
-			validateDocument(patchDesign(createDefaultDesign(), { material: 0 })).length
-		).toBeGreaterThan(0);
+		expect(validateDocument(patchDesign(baseDesign(), { material: 0 })).length).toBeGreaterThan(0);
 	});
 });
 
 describe('routing', () => {
-	const design = createDefaultDesign();
+	const design = baseDesign();
 
 	it('shortens travel, reverses open paths safely, and never mutates the source', () => {
 		const paths = [
@@ -218,14 +214,14 @@ describe('routing', () => {
 	it('continues adjacent score edges around a shared corner', () => {
 		const paths = [
 			line(point(100, 0), point(100, 100), 'score', {
-				role: 'perimeter-deck-fold',
+				role: 'perimeter-fold',
 				foldDirection: 'down',
-				cam: intent('score', { chainKey: 'deck-folds' })
+				cam: intent('score', { chainKey: 'panel-folds' })
 			}),
 			line(point(0, 0), point(100, 0), 'score', {
-				role: 'perimeter-deck-fold',
+				role: 'perimeter-fold',
 				foldDirection: 'down',
-				cam: intent('score', { chainKey: 'deck-folds' })
+				cam: intent('score', { chainKey: 'panel-folds' })
 			})
 		];
 		const plan = plannedToolpaths(paths, view(design));
@@ -267,7 +263,7 @@ describe('routing', () => {
 });
 
 describe('stated CAM intent', () => {
-	const design = createDefaultDesign();
+	const design = baseDesign();
 	const router = withMachine(design, { fabricationMode: 'router', bitWidth: 6 });
 	const square = (cam: DesignPath['cam']): DesignPath => ({
 		type: 'cut',

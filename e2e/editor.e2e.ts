@@ -14,9 +14,9 @@ async function dragOnCanvas(
 	await page.mouse.up();
 }
 
-const deckWidth = (page: Page) => page.getByLabel(/Deck width/);
+const panelWidth = (page: Page) => page.getByLabel(/Panel width/);
 
-test('renders the sheet with a grid, deck area, origin and legend', async ({ page }) => {
+test('renders the sheet with a grid, panel area, origin and legend', async ({ page }) => {
 	await gotoEditor(page);
 	const drawing = page.locator('svg.drawing');
 	await expect(drawing).toBeVisible();
@@ -31,9 +31,9 @@ test('renders the sheet with a grid, deck area, origin and legend', async ({ pag
 			Number(await line.evaluate((el) => getComputedStyle(el).strokeWidth.replace('px', '')))
 		).toBeGreaterThanOrEqual(1);
 	}
-	expect(await drawing.locator('.deck-area').count()).toBe(1);
-	// The deck is an outline only, so the grid reads through it.
-	await expect(drawing.locator('.deck-area')).toHaveCSS('fill', 'none');
+	expect(await drawing.locator('.panel-area').count()).toBe(1);
+	// The panel is an outline only, so the grid reads through it.
+	await expect(drawing.locator('.panel-area')).toHaveCSS('fill', 'none');
 	expect(await drawing.locator('.origin').count()).toBe(1);
 	expect(await drawing.locator('.score-down').count()).toBeGreaterThan(0);
 	expect(await drawing.locator('.cut').count()).toBeGreaterThan(0);
@@ -146,8 +146,9 @@ test('button zoom keeps the middle of the view in place', async ({ page }) => {
 	await page.mouse.move(centre.x, centre.y);
 	const after = await cursorReadout(page);
 
-	expect(after.x).toBeCloseTo(before.x, 2);
-	expect(after.y).toBeCloseTo(before.y, 2);
+	// The pointer is on a whole pixel, up to half of one from the true middle.
+	expect(Math.abs(after.x - before.x)).toBeLessThan(0.02);
+	expect(Math.abs(after.y - before.y)).toBeLessThan(0.02);
 });
 
 test('pans the view with the middle mouse button', async ({ page }) => {
@@ -162,14 +163,14 @@ test('pans the view with the middle mouse button', async ({ page }) => {
 	await expect(drawing).not.toHaveAttribute('viewBox', before!);
 });
 
-test('resizes the top deck by dragging its edge', async ({ page }) => {
+test('resizes the top panel by dragging its edge', async ({ page }) => {
 	await gotoEditor(page);
-	const width = deckWidth(page);
+	const width = panelWidth(page);
 	const before = Number(await width.inputValue());
 
-	// The deck edge resizes the deck. Press the middle of its wide hit stroke:
+	// The panel edge resizes the panel. Press the middle of its wide hit stroke:
 	// its edge is a sub-pixel boundary that shifts whenever the layout above moves.
-	const edge = page.locator('.deck-edge-hit[data-deck-action="right"]').first();
+	const edge = page.locator('.panel-edge-hit[data-panel-action="right"]').first();
 	const box = (await edge.boundingBox())!;
 	const x = box.x + box.width / 2;
 	await page.mouse.move(x, box.y + box.height / 2);
@@ -190,8 +191,8 @@ test('drags the perimeter wall grip to change the wall height', async ({ page })
 	const wall = page.getByLabel(/^Wall /);
 	const before = Number(await wall.inputValue());
 
-	// On a folded perimeter the outer grip adjusts the wall, not the deck.
-	const grip = page.locator('.deck-edge-handle[data-deck-action="wall-right"]').first();
+	// On a folded perimeter the outer grip adjusts the wall, not the panel.
+	const grip = page.locator('.panel-edge-handle[data-panel-action="wall-right"]').first();
 	const box = (await grip.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.down();
@@ -199,7 +200,7 @@ test('drags the perimeter wall grip to change the wall height', async ({ page })
 	await page.mouse.up();
 
 	expect(Number(await wall.inputValue())).toBeGreaterThan(before);
-	expect(Number(await deckWidth(page).inputValue())).toBeCloseTo(18, 2);
+	expect(Number(await panelWidth(page).inputValue())).toBeCloseTo(18, 2);
 });
 
 test('draws, moves and resizes an opening', async ({ page }) => {
@@ -251,9 +252,9 @@ test('adds a support, which lands on its own parts sheet', async ({ page }) => {
 
 	await expect(page.locator('.badge')).toHaveText('Recessed tray');
 	await expect(page.getByLabel('Support type')).toHaveValue('tray');
-	// A tray is drawn on the deck but cut from a parts sheet, so one is added.
-	await expect(page.getByRole('tab', { name: /Parts/ })).toBeVisible();
-	// Its deck opening is cut on the deck sheet.
+	// A tray is drawn on the panel but cut from a parts sheet, so one is added.
+	await expect(page.getByRole('tab', { name: 'Sheet 2' })).toBeVisible();
+	// Its panel opening is cut on the insert sheet.
 	expect(await page.locator('svg.drawing .cut').count()).toBeGreaterThan(0);
 });
 
@@ -304,7 +305,7 @@ test('cuts an opening into a part, which moves with it and goes when deleted', a
 	page.on('pageerror', (error) => failures.push(error.message));
 	await gotoEditor(page);
 	await page.getByRole('button', { name: 'Add a sheet' }).click();
-	await page.getByRole('menuitem', { name: /Folded Packaging sheet/ }).click();
+	await page.getByRole('menuitem', { name: /^Parts/ }).click();
 	await page.getByRole('button', { name: /^Support/ }).click();
 	await page.getByRole('menuitem', { name: /Glued riser box/ }).click();
 	await dragOnCanvas(page, { x: 300, y: 140 }, { x: 420, y: 230 });
@@ -343,8 +344,8 @@ test('cuts an opening into a part, which moves with it and goes when deleted', a
 test('adds, renames and removes a sheet', async ({ page }) => {
 	await gotoEditor(page);
 	await page.getByRole('button', { name: 'Add a sheet' }).click();
-	await page.getByRole('menuitem', { name: /Folded Packaging sheet/ }).click();
-	const tab = page.getByRole('tab', { name: 'Parts 1' });
+	await page.getByRole('menuitem', { name: /^Parts/ }).click();
+	const tab = page.getByRole('tab', { name: 'Sheet 2' });
 	await expect(tab).toBeVisible();
 	await expect(tab).toHaveAttribute('aria-selected', 'true');
 
@@ -354,9 +355,10 @@ test('adds, renames and removes a sheet', async ({ page }) => {
 	await rename.press('Enter');
 	await expect(page.getByRole('tab', { name: 'Risers' })).toBeVisible();
 
-	await page.getByRole('button', { name: /^Delete Risers/ }).click();
+	await page.getByRole('button', { name: 'Risers options' }).click();
+	await page.getByRole('menuitem', { name: /Delete Risers/ }).click();
 	await expect(page.getByRole('tab', { name: 'Risers' })).toHaveCount(0);
-	await expect(page.getByRole('tab', { name: 'Deck' })).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByRole('tab', { name: 'Sheet 1' })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('exposes material properties that reach the G-code header', async ({ page }) => {
@@ -380,9 +382,9 @@ test('keeps what is designed apart from how it is made, with the selection first
 			.locator('h2 .collapse-toggle span, h2:not(:has(.collapse-toggle))')
 			.allTextContents();
 
-	// The deck is worked on all the time, and its surroundings now and then.
-	expect(await titles('Design')).toEqual(['Deck', 'Products', 'Box', 'Material']);
-	await expect(page.getByLabel(/Deck width/)).toBeVisible();
+	// The panel is worked on all the time, and its surroundings now and then.
+	expect(await titles('Design')).toEqual(['Insert', 'Products', 'Box', 'Material']);
+	await expect(page.getByLabel(/Panel width/)).toBeVisible();
 	await expect(page.getByLabel('Board type')).toHaveCount(0);
 	const material = page.getByRole('button', { name: 'Material', exact: true });
 	await material.click();
@@ -391,7 +393,7 @@ test('keeps what is designed apart from how it is made, with the selection first
 	await expect(page.getByLabel('Board type')).toHaveCount(0);
 
 	await page.getByRole('tab', { name: 'Make', exact: true }).click();
-	await expect(page.getByLabel(/Deck width/)).toBeHidden();
+	await expect(page.getByLabel(/Panel width/)).toBeHidden();
 	expect(await titles('Make')).toEqual(['Tool', 'Machine', 'Table surface', 'Run']);
 	const tool = page.getByRole('button', { name: 'Tool', exact: true });
 	await expect(tool).toHaveAttribute('aria-expanded', 'false');
@@ -408,7 +410,7 @@ test('keeps what is designed apart from how it is made, with the selection first
 	await expect(page.getByRole('heading', { name: 'Pad' })).toBeVisible();
 });
 
-test('exports one program for a deck with nothing to crease from the back', async ({ page }) => {
+test('exports one program for a panel with nothing to crease from the back', async ({ page }) => {
 	await gotoEditor(page);
 	const downloads: string[] = [];
 	page.on('download', (file) => downloads.push(file.suggestedFilename()));
@@ -416,7 +418,7 @@ test('exports one program for a deck with nothing to crease from the back', asyn
 	await page.getByRole('button', { name: 'G-code' }).click();
 	await first;
 	await expect(page.getByText('Cut program exported.')).toBeAttached();
-	expect(downloads).toEqual(['deck.nc']);
+	expect(downloads).toEqual(['sheet-1.nc']);
 });
 
 test('names every control, whether it shows words or a glyph', async ({ page }) => {
@@ -448,7 +450,7 @@ test('names every control, whether it shows words or a glyph', async ({ page }) 
 	// File commands are words in a menu, so "new" cannot be mistaken for "add a sheet".
 	await page.getByRole('button', { name: 'File', exact: true }).click();
 	for (const name of [
-		/Pack a product/,
+		/Pack products/,
 		/New Folded Packaging project/,
 		/New Flat Parts project/,
 		/Open design file/,

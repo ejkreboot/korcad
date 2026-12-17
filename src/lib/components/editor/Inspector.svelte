@@ -152,19 +152,17 @@
 </script>
 
 <aside class="sidebar" aria-label="Settings">
-	<div class="sidebar-tabs">
-		<div class="segmented" role="tablist" aria-label="Settings">
-			{#each TABS as item (item.id)}
-				<button
-					role="tab"
-					id="tab-{item.id}"
-					aria-selected={tab === item.id}
-					aria-controls="settings-{item.id}"
-					title={item.title}
-					onclick={() => (tab = item.id)}>{item.label}</button
-				>
-			{/each}
-		</div>
+	<div class="sidebar-tabs" role="tablist" aria-label="Settings">
+		{#each TABS as item (item.id)}
+			<button
+				role="tab"
+				id="tab-{item.id}"
+				aria-selected={tab === item.id}
+				aria-controls="settings-{item.id}"
+				title={item.title}
+				onclick={() => (tab = item.id)}>{item.label}</button
+			>
+		{/each}
 	</div>
 
 	<!-- Both stay mounted, so a job keeps its panel and a half-filled field its text. -->
@@ -193,62 +191,74 @@
 			/>
 			<div class="form-grid">
 				<label class="field">
-					Thickness ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(design.stock.material)}
-						oninput={(e) => setStock('material', e.currentTarget.value)}
-					/>
+					Thickness
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(design.stock.material)}
+							oninput={(e) => setStock('material', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Sheet width ({unitLabel})
-					<input
-						type="number"
-						min="0"
-						step="0.001"
-						value={mm(design.stock.sheetWidth)}
-						onchange={(e) => setStock('sheetWidth', e.currentTarget.value)}
-					/>
+					Sheet width
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							min="0"
+							step="0.001"
+							value={mm(design.stock.sheetWidth)}
+							onchange={(e) => setStock('sheetWidth', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Sheet height ({unitLabel})
-					<input
-						type="number"
-						min="0"
-						step="0.001"
-						value={mm(design.stock.sheetHeight)}
-						onchange={(e) => setStock('sheetHeight', e.currentTarget.value)}
-					/>
+					Sheet height
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							min="0"
+							step="0.001"
+							value={mm(design.stock.sheetHeight)}
+							onchange={(e) => setStock('sheetHeight', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Minimum web ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(design.stock.minimumWeb)}
-						oninput={(e) => setStock('minimumWeb', e.currentTarget.value)}
-					/>
+					Minimum web
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(design.stock.minimumWeb)}
+							oninput={(e) => setStock('minimumWeb', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Tab width ({unitLabel})
-					<input
-						type="number"
-						min="0"
-						step="0.001"
-						value={mm(design.stock.tabWidth)}
-						oninput={(e) => setStock('tabWidth', e.currentTarget.value)}
-					/>
+					Tab width
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							min="0"
+							step="0.001"
+							value={mm(design.stock.tabWidth)}
+							oninput={(e) => setStock('tabWidth', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field" title="Material a router's bridge tab leaves above the underside">
-					Tab thickness ({unitLabel})
-					<input
-						type="number"
-						min="0"
-						step="0.001"
-						value={mm(design.stock.tabHeight)}
-						oninput={(e) => setStock('tabHeight', e.currentTarget.value)}
-					/>
+					Tab thickness
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							min="0"
+							step="0.001"
+							value={mm(design.stock.tabHeight)}
+							oninput={(e) => setStock('tabHeight', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field wide">
 					Grain direction
@@ -348,88 +358,104 @@
 					</select>
 				</label>
 				<label class="field">
-					Safe Z ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(machine.safeZ)}
-						oninput={(e) => setMachine('safeZ', e.currentTarget.value)}
-					/>
+					Safe Z
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(machine.safeZ)}
+							oninput={(e) => setMachine('safeZ', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label
 					class="field"
 					title="How far cuts go past the material's underside, into the mat or spoilboard. Cut depth is the material's thickness plus this, so it follows the material."
 				>
-					Cut past material ({unitLabel})
-					<input
-						type="number"
-						min="0"
-						step="0.001"
-						value={mm(machine.cutPast)}
-						oninput={(e) => setMachine('cutPast', e.currentTarget.value)}
-					/>
+					Cut past material
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							min="0"
+							step="0.001"
+							value={mm(machine.cutPast)}
+							oninput={(e) => setMachine('cutPast', e.currentTarget.value)}
+						/></span
+					>
 					<span class="field-note">Cuts {mm(editor.view.cutDepth)} {unitLabel} deep</span>
 				</label>
 				<label class="field">
-					Score depth ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(machine.scoreDepth)}
-						oninput={(e) => setMachine('scoreDepth', e.currentTarget.value)}
-					/>
+					Score depth
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(machine.scoreDepth)}
+							oninput={(e) => setMachine('scoreDepth', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Cut feed ({unitLabel}/min)
-					<input
-						type="number"
-						min="0"
-						step="0.001"
-						value={mm(machine.cutFeed)}
-						oninput={(e) => setMachine('cutFeed', e.currentTarget.value)}
-					/>
+					Cut feed
+					<span class="measure" data-unit="{unitLabel}/min"
+						><input
+							type="number"
+							min="0"
+							step="0.001"
+							value={mm(machine.cutFeed)}
+							oninput={(e) => setMachine('cutFeed', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Score feed ({unitLabel}/min)
-					<input
-						type="number"
-						min="0"
-						step="0.001"
-						value={mm(machine.scoreFeed)}
-						oninput={(e) => setMachine('scoreFeed', e.currentTarget.value)}
-					/>
+					Score feed
+					<span class="measure" data-unit="{unitLabel}/min"
+						><input
+							type="number"
+							min="0"
+							step="0.001"
+							value={mm(machine.scoreFeed)}
+							oninput={(e) => setMachine('scoreFeed', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field" title="How fast the tool moves down into the material">
-					Plunge feed ({unitLabel}/min)
-					<input
-						type="number"
-						min="0"
-						step="0.001"
-						value={mm(machine.plungeFeed)}
-						oninput={(e) => setMachine('plungeFeed', e.currentTarget.value)}
-					/>
+					Plunge feed
+					<span class="measure" data-unit="{unitLabel}/min"
+						><input
+							type="number"
+							min="0"
+							step="0.001"
+							value={mm(machine.plungeFeed)}
+							oninput={(e) => setMachine('plungeFeed', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				{#if machine.fabricationMode === 'knife'}
 					<label class="field">
-						Blade offset ({unitLabel})
-						<input
-							type="number"
-							step="0.001"
-							value={mm(machine.bladeOffset)}
-							oninput={(e) => setMachine('bladeOffset', e.currentTarget.value)}
-						/>
+						Blade offset
+						<span class="measure" data-unit={unitLabel}
+							><input
+								type="number"
+								step="0.001"
+								value={mm(machine.bladeOffset)}
+								oninput={(e) => setMachine('bladeOffset', e.currentTarget.value)}
+							/></span
+						>
 					</label>
 					<label
 						class="field"
 						title="How far a closed cut runs on past where it started, so its ends meet"
 					>
-						Closing overcut ({unitLabel})
-						<input
-							type="number"
-							step="0.001"
-							value={mm(machine.overcut)}
-							oninput={(e) => setMachine('overcut', e.currentTarget.value)}
-						/>
+						Closing overcut
+						<span class="measure" data-unit={unitLabel}
+							><input
+								type="number"
+								step="0.001"
+								value={mm(machine.overcut)}
+								oninput={(e) => setMachine('overcut', e.currentTarget.value)}
+							/></span
+						>
 					</label>
 					<label class="field" title="Cuts are split into this many equal passes; scores take one">
 						Passes
@@ -445,80 +471,94 @@
 						class="field"
 						title="The blade turns to face each cut this deep before plunging, and lifts to this depth at sharp turns; 0 only for a blade with no offset"
 					>
-						Swivel depth ({unitLabel})
-						<input
-							type="number"
-							min="0"
-							step="0.001"
-							value={mm(machine.swivelDepth)}
-							oninput={(e) => setMachine('swivelDepth', e.currentTarget.value)}
-						/>
+						Swivel depth
+						<span class="measure" data-unit={unitLabel}
+							><input
+								type="number"
+								min="0"
+								step="0.001"
+								value={mm(machine.swivelDepth)}
+								oninput={(e) => setMachine('swivelDepth', e.currentTarget.value)}
+							/></span
+						>
 					</label>
 					<label
 						class="field"
 						title="Sharper turns, and turns closer together than twice the blade offset, are made with the blade raised to swivel depth; at most 90, so acute corners always lift"
 					>
-						Lift at turns over (°)
-						<input
-							type="number"
-							min="1"
-							max="90"
-							step="1"
-							value={machine.liftAngle}
-							oninput={(e) => setMachineCount('liftAngle', e.currentTarget.value)}
-						/>
+						Lift at turns over
+						<span class="measure" data-unit="°"
+							><input
+								type="number"
+								min="1"
+								max="90"
+								step="1"
+								value={machine.liftAngle}
+								oninput={(e) => setMachineCount('liftAngle', e.currentTarget.value)}
+							/></span
+						>
 					</label>
 					<label
 						class="field"
 						title="Tighter curves are cut rocking the blade up to turn, like an oscillating knife; 0 follows any curve at depth"
 					>
-						Lift on radii under ({unitLabel})
-						<input
-							type="number"
-							min="0"
-							step="0.001"
-							value={mm(machine.liftRadius)}
-							oninput={(e) => setMachine('liftRadius', e.currentTarget.value)}
-						/>
+						Lift on radii under
+						<span class="measure" data-unit={unitLabel}
+							><input
+								type="number"
+								min="0"
+								step="0.001"
+								value={mm(machine.liftRadius)}
+								oninput={(e) => setMachine('liftRadius', e.currentTarget.value)}
+							/></span
+						>
 					</label>
 					<label class="field" title="Largest step the blade turns at a corner or swivel">
-						Corner step (°)
-						<input
-							type="number"
-							min="1"
-							step="1"
-							value={machine.cornerStep}
-							oninput={(e) => setMachineCount('cornerStep', e.currentTarget.value)}
-						/>
+						Corner step
+						<span class="measure" data-unit="°"
+							><input
+								type="number"
+								min="1"
+								step="1"
+								value={machine.cornerStep}
+								oninput={(e) => setMachineCount('cornerStep', e.currentTarget.value)}
+							/></span
+						>
 					</label>
 				{:else}
 					<label class="field">
-						Bit diameter ({unitLabel})
-						<input
-							type="number"
-							step="0.001"
-							value={mm(machine.bitWidth)}
-							oninput={(e) => setMachine('bitWidth', e.currentTarget.value)}
-						/>
+						Bit diameter
+						<span class="measure" data-unit={unitLabel}
+							><input
+								type="number"
+								step="0.001"
+								value={mm(machine.bitWidth)}
+								oninput={(e) => setMachine('bitWidth', e.currentTarget.value)}
+							/></span
+						>
 					</label>
 					<label class="field" title="Deeper cuts are split into equal passes no deeper than this">
-						Depth per pass ({unitLabel})
-						<input
-							type="number"
-							step="0.001"
-							value={mm(machine.passDepth)}
-							oninput={(e) => setMachine('passDepth', e.currentTarget.value)}
-						/>
+						Depth per pass
+						<span class="measure" data-unit={unitLabel}
+							><input
+								type="number"
+								step="0.001"
+								value={mm(machine.passDepth)}
+								oninput={(e) => setMachine('passDepth', e.currentTarget.value)}
+							/></span
+						>
 					</label>
 					<label class="field">
-						Spindle speed (rpm)
-						<input
-							type="number"
-							min="0"
-							step="100"
-							value={machine.spindleSpeed}
-							oninput={(e) => setMachineCount('spindleSpeed', e.currentTarget.value)}
-						/>
+						Spindle speed
+						<span class="measure" data-unit="rpm"
+							><input
+								type="number"
+								min="0"
+								step="100"
+								value={machine.spindleSpeed}
+								oninput={(e) => setMachineCount('spindleSpeed', e.currentTarget.value)}
+							/></span
+						>
 					</label>
 					<label
 						class="field"

@@ -27,7 +27,7 @@ G1 X138.775 Y265.225 F800
 G1 X138.775 Y122.175 F800
 G0 Z3
 
-; 2: cut router-deck-perimeter
+; 2: cut router-perimeter
 G0 X73.025 Y73.025
 G1 Z-1.6 F250
 G1 X536.575 Y73.025 F800

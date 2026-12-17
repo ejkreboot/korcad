@@ -29,7 +29,7 @@ test('saves packaging data under its workspace and no editor state', async ({ pa
 		.toBe(1);
 	const design = (await readDraft(page))!;
 	expect((design.sheets as { workspace: string }[])[0]?.workspace).toBe('packaging');
-	for (const key of ['pockets', 'selectedId', 'selectedRiserId', 'snapEnabled', 'deckW']) {
+	for (const key of ['pockets', 'selectedId', 'selectedRiserId', 'snapEnabled', 'panelW']) {
 		expect(design, key).not.toHaveProperty(key);
 	}
 	expect(design.stock).toMatchObject({ units: 'in' });
@@ -41,17 +41,17 @@ test('undoing the opening it just drew clears the selection with it', async ({ p
 	await expect(page.getByRole('heading', { name: /^Pocket 1$/ })).toBeVisible();
 
 	await page.getByRole('button', { name: 'Undo' }).click();
-	// The inspector falls back to the deck rather than pointing at nothing.
+	// The inspector falls back to the panel rather than pointing at nothing.
 	await expect(page.getByRole('heading', { name: /^Pocket 1$/ })).toHaveCount(0);
-	await expect(page.getByLabel(/Deck width/)).toBeVisible();
+	await expect(page.getByLabel(/Panel width/)).toBeVisible();
 });
 
 test('starts fresh over a draft this build cannot read, and replaces it', async ({ page }) => {
 	// A bare document with no envelope, as no current build writes.
 	const unreadable = {
 		units: 'mm',
-		deckW: 300,
-		sheets: [{ id: 'deck', name: 'Deck' }],
+		panelW: 300,
+		sheets: [{ id: 'deck', name: 'Panel' }],
 		pockets: []
 	};
 	await page.addInitScript(
@@ -73,5 +73,5 @@ test('starts fresh over a draft this build cannot read, and replaces it', async 
 		.toBe(true);
 	const design = (await readDraft(page))!;
 	expect(design.workspaces).toHaveProperty('packaging');
-	await expect(page.getByLabel(/Deck width/)).not.toHaveValue('300');
+	await expect(page.getByLabel(/Panel width/)).not.toHaveValue('300');
 });

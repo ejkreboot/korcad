@@ -19,34 +19,34 @@ export type LevelSettings = Pick<
 	'fabricationMode' | 'perimeterType' | 'perimeterWall' | 'joistHeight' | 'material' | 'supports'
 >;
 
-/** Nominal standoff used where no perimeter holds the deck up. */
-const NOMINAL_DECK_HEIGHT = 8;
+/** Nominal standoff used where no perimeter holds the panel up. */
+const NOMINAL_PANEL_HEIGHT = 8;
 
 /**
- * Height of the deck's underside above the surface the box rests on. A folded
+ * Height of the panel's underside above the surface the box rests on. A folded
  * perimeter holds it up by its wall and a joist perimeter by its joist height;
  * plain and routed work sit on a nominal standoff so the model stays readable.
  */
-export function raisedDeckHeight(settings: LevelSettings): number {
-	if (settings.fabricationMode !== 'knife') return NOMINAL_DECK_HEIGHT;
+export function raisedPanelHeight(settings: LevelSettings): number {
+	if (settings.fabricationMode !== 'knife') return NOMINAL_PANEL_HEIGHT;
 	if (settings.perimeterType === 'folded') return settings.perimeterWall;
 	if (settings.perimeterType === 'joist') return settings.joistHeight;
-	return NOMINAL_DECK_HEIGHT;
+	return NOMINAL_PANEL_HEIGHT;
 }
 
-/** Z of the deck's underside: the ceiling of the box interior. */
-export function deckUndersideZ(settings: LevelSettings): number {
-	return raisedDeckHeight(settings);
+/** Z of the panel's underside: the ceiling of the box interior. */
+export function panelUndersideZ(settings: LevelSettings): number {
+	return raisedPanelHeight(settings);
 }
 
-/** Z of the deck's top face: what a deck-mounted support stands on. */
-export function deckSurfaceZ(settings: LevelSettings): number {
-	return raisedDeckHeight(settings) + settings.material;
+/** Z of the panel's top face: what a panel-mounted support stands on. */
+export function panelSurfaceZ(settings: LevelSettings): number {
+	return raisedPanelHeight(settings) + settings.material;
 }
 
-/** +1 for a support built upward, -1 for one built down from the deck. */
+/** +1 for a support built upward, -1 for one built down from the panel. */
 export function supportBuildDirection(support: Support): 1 | -1 {
-	return support.mount.anchor === 'deck-underside' ? -1 : 1;
+	return support.mount.anchor === 'panel-underside' ? -1 : 1;
 }
 
 /**
@@ -67,10 +67,10 @@ export function supportMountPlane(
 	switch (mount.anchor) {
 		case 'box-floor':
 			return along;
-		case 'deck-top':
-			return deckSurfaceZ(settings) + along;
-		case 'deck-underside':
-			return deckUndersideZ(settings) + along;
+		case 'panel-top':
+			return panelSurfaceZ(settings) + along;
+		case 'panel-underside':
+			return panelUndersideZ(settings) + along;
 		case 'support-top': {
 			const parent = supportParent(support, settings.supports);
 			if (!parent || ancestors.has(parent.id)) return along;
@@ -81,7 +81,7 @@ export function supportMountPlane(
 
 /**
  * The nominal height of a support. A spanning support fills the gap from its
- * anchor to the underside of the deck, so its height is a consequence of the
+ * anchor to the underside of the panel, so its height is a consequence of the
  * assembly rather than an independent input.
  */
 export function resolveSupportHeight(
@@ -90,8 +90,8 @@ export function resolveSupportHeight(
 	ancestors: ReadonlySet<string> = new Set()
 ): number {
 	if (support.heightMode !== 'span') return support.h;
-	const gap = deckUndersideZ(settings) - supportMountPlane(support, settings, ancestors);
-	// A negative gap means the anchor is already at or above the deck. Clamped
+	const gap = panelUndersideZ(settings) - supportMountPlane(support, settings, ancestors);
+	// A negative gap means the anchor is already at or above the panel. Clamped
 	// here so geometry stays finite; validation reports it as an error.
 	return Math.max(0, gap);
 }
@@ -114,27 +114,26 @@ export function supportTopZ(
  * Keeping `h` resolved in the document means each geometry consumer — nets,
  * assembly, CAM — reads one number and never needs to know how it was decided.
  * Applied on every editor mutation and at the design-file import boundary, so
- * a stored `h` can never drift from the deck it is meant to meet.
+ * a stored `h` can never drift from the panel it is meant to meet.
  */
 export function resolveSupportHeights(document: DesignState): DesignState {
 	const data = document.workspaces.packaging;
 	// A document with no packaging workspace has nothing to resolve.
 	if (!data?.supports.some((support) => support.heightMode === 'span')) return document;
-	const design = packagingView(document);
 	const supports = data.supports.map((support) => {
 		if (support.heightMode !== 'span') return support;
-		const resolved = resolveSupportHeight(support, design);
+		const resolved = resolveSupportHeight(support, packagingView(document, support.insertId));
 		return resolved === support.h ? support : { ...support, h: resolved };
 	});
 	return withPackaging(document, (packaging) => ({ ...packaging, supports }));
 }
 
-/** Whether a support is inside the box, and so has the deck above it. */
+/** Whether a support is inside the box, and so has the panel above it. */
 export function sitsInsideBox(support: Support, supports: readonly Support[]): boolean {
-	if (support.mount.anchor === 'deck-top') return false;
+	if (support.mount.anchor === 'panel-top') return false;
 	if (support.mount.anchor !== 'support-top') return true;
 	const parent = supportParent(support, supports);
-	// Follow the chain: a stack standing on the deck is outside the box.
+	// Follow the chain: a stack standing on the panel is outside the box.
 	return parent
 		? sitsInsideBox(
 				parent,
@@ -145,15 +144,15 @@ export function sitsInsideBox(support: Support, supports: readonly Support[]): b
 
 /**
  * Whether a spanning height is meaningful for this support: its anchor has to
- * sit below the deck for there to be a gap to fill.
+ * sit below the panel for there to be a gap to fill.
  *
  * Geometric rather than a judgement about the kind of anchor, because standing
  * on another support only leaves room if that support is itself inside the box.
  */
-export function canSpanToDeck(
+export function canSpanToPanel(
 	support: Support,
 	settings: LevelSettings,
 	ancestors: ReadonlySet<string> = new Set()
 ): boolean {
-	return supportMountPlane(support, settings, ancestors) < deckUndersideZ(settings);
+	return supportMountPlane(support, settings, ancestors) < panelUndersideZ(settings);
 }

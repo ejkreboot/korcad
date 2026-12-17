@@ -1,7 +1,7 @@
 import type { DesignState } from '$lib/core/design/types.js';
 import type { Selection } from '$lib/core/design/workspace.js';
 import type { SvgLabel } from '$lib/core/export/svg.js';
-import type { Workspace } from '../workspaces.js';
+import type { SheetType, Workspace } from '../workspaces.js';
 import {
 	pocketGroupBox,
 	releaseSheet,
@@ -11,7 +11,7 @@ import {
 	removeSupport,
 	rotatePocket,
 	rotatePocketGroup,
-	setPackagingValues
+	setSheetType
 } from './actions.js';
 import { buildBoxedAssembly } from './enclosure-assembly.js';
 import { enclosurePlanBounds, packagingAnnotations } from './enclosure.js';
@@ -23,22 +23,20 @@ import { importSvgOpenings } from './import.js';
 import { PACKAGING_MATERIAL } from './material.js';
 import { addPart, partBounds } from './parts.js';
 import { parseTemplateFile, templateFor, TEMPLATES } from './templates.js';
-import { normalizePackaging } from './normalize.js';
+import { matchInsertsToSheets, normalizePackaging } from './normalize.js';
 import { CUTOUT_PRESETS, SUPPORT_PRESETS } from './presets.js';
+import type { PackagingSheetType } from './types.js';
 import { pocketSheetId } from './regions.js';
 import { riserFlatBounds } from './supports.js';
 import { validate } from './validation.js';
-import { packagingSheetView, packagingView } from './view.js';
+import { insertForSheet, insertOn, packagingData, packagingSheetView, withInsert } from './view.js';
 
 /**
  * Openings are labelled at their top-left corner. An imported group is labelled
  * once, as a whole, rather than letter by letter.
  */
-export function pocketLabels(
-	design: DesignState,
-	sheetId: string = packagingView(design).deckSheetId
-): (SvgLabel & { key: string })[] {
-	const view = packagingView(design);
+export function pocketLabels(design: DesignState, sheetId: string): (SvgLabel & { key: string })[] {
+	const view = packagingSheetView(design, sheetId);
 	const onSheet = view.pockets.filter((pocket) => pocketSheetId(view, pocket) === sheetId);
 	const single = onSheet
 		.filter((pocket) => !pocket.groupId)
@@ -58,6 +56,19 @@ export function pocketLabels(
 	return [...single, ...groups];
 }
 
+/** A tray is named at the corner of its opening in the panel, as any other opening is. */
+export function trayLabels(design: DesignState, sheetId: string): (SvgLabel & { key: string })[] {
+	const view = packagingSheetView(design, sheetId);
+	return view.supports
+		.filter((support) => support.kind === 'tray' && support.insertId === sheetId)
+		.map((tray) => ({
+			key: `tray-${tray.id}`,
+			name: tray.name,
+			x: view.panelX + tray.assemblyX + 5,
+			y: view.panelY + tray.assemblyY + tray.d - 9
+		}));
+}
+
 /** Parts from templates are labelled inside the lower-left of their first panel, which is always board. */
 export function partLabels(design: DesignState, sheetId: string): (SvgLabel & { key: string })[] {
 	return packagingSheetView(design, sheetId)
@@ -73,7 +84,11 @@ export function partLabels(design: DesignState, sheetId: string): (SvgLabel & { 
 function labels(design: DesignState, sheetId: string): SvgLabel[] {
 	const view = packagingSheetView(design, sheetId);
 	return [
-		...pocketLabels(design, sheetId).map(({ name, x, y }) => ({ name, x, y })),
+		...[...pocketLabels(design, sheetId), ...trayLabels(design, sheetId)].map(({ name, x, y }) => ({
+			name,
+			x,
+			y
+		})),
 		...view.supports
 			.filter((support) => support.sheetId === sheetId)
 			.map((support) => {
@@ -93,7 +108,7 @@ function selectionExists(design: DesignState, selection: Selection): boolean {
 	if (!data) return false;
 	if (selection.kind === 'pocket') return data.pockets.some((pocket) => pocket.id === selection.id);
 	if (selection.kind === 'pocket-group') return pocketGroupBox(design, selection.id) !== null;
-	if (selection.kind === 'enclosure') return data.enclosure !== null;
+	if (selection.kind === 'enclosure') return insertOn(data, selection.id)?.enclosure != null;
 	if (selection.kind === 'part') return data.parts.some((part) => part.id === selection.id);
 	if (selection.kind === 'support') {
 		return data.supports.some((support) => support.id === selection.id);
@@ -120,18 +135,20 @@ function removeSelection(design: DesignState, selection: Selection): DesignState
 	if (selection.kind === 'pocket') return removePocket(design, selection.id);
 	if (selection.kind === 'support') return removeSupport(design, selection.id);
 	if (selection.kind === 'part') return removePart(design, selection.id);
-	if (selection.kind === 'enclosure') return setPackagingValues(design, { enclosure: null });
+	if (selection.kind === 'enclosure') {
+		return withInsert(design, selection.id, { enclosure: null });
+	}
 	return design;
 }
 
 /**
- * An opening is framed where it is drawn on the deck; a support on the sheet
- * its net is cut from, and a tray on the deck too, by the opening it hangs in.
+ * An opening is framed where it is drawn; a support on the sheet its net is cut
+ * from, and a tray on its insert's panel too, by the opening it hangs in.
  */
 function selectionBounds(design: DesignState, selection: Selection, sheetId: string) {
 	const view = packagingSheetView(design, sheetId);
 	if (selection.kind === 'enclosure') {
-		return sheetId === view.deckSheetId ? enclosurePlanBounds(design) : null;
+		return sheetId === selection.id ? enclosurePlanBounds(design, sheetId) : null;
 	}
 	if (selection.kind === 'pocket-group') {
 		const member = view.pockets.find((pocket) => pocket.groupId === selection.id);
@@ -154,11 +171,32 @@ function selectionBounds(design: DesignState, selection: Selection, sheetId: str
 	const support = view.supports.find((candidate) => candidate.id === selection.id);
 	if (!support) return null;
 	if (support.sheetId === sheetId) return riserFlatBounds(support, view);
-	if (support.kind !== 'tray' || sheetId !== view.deckSheetId) return null;
-	const left = view.deckX + support.assemblyX;
-	const bottom = view.deckY + support.assemblyY;
+	if (support.kind !== 'tray' || sheetId !== support.insertId) return null;
+	const left = view.panelX + support.assemblyX;
+	const bottom = view.panelY + support.assemblyY;
 	return { left, right: left + support.w, bottom, top: bottom + support.d };
 }
+
+const PACKAGING_SHEET_TYPES: readonly (SheetType & { readonly id: PackagingSheetType })[] = [
+	{
+		id: 'insert',
+		label: 'Insert',
+		description: 'A panel with openings. 3D shows it made up, with its trays and risers',
+		icon: 'move_to_inbox'
+	},
+	{
+		id: 'parts',
+		label: 'Parts',
+		description: 'Trays, risers, and loose parts. 3D shows the insert they go in',
+		icon: 'stairs_2'
+	},
+	{
+		id: 'box',
+		label: 'Box',
+		description: 'A box to cut and fold. 3D shows it on its own',
+		icon: 'inventory_2'
+	}
+];
 
 /** What adding a part hands back: the document showing the sheet it landed on, and the part selected. */
 const placedPart = ({ design, part }: ReturnType<typeof addPart>) => ({
@@ -171,11 +209,7 @@ export const PACKAGING_WORKSPACE: Workspace<'packaging'> = {
 	id: 'packaging',
 	label: 'Folded Packaging',
 	icon: 'inventory_2',
-	// The first packaging sheet is the deck, so the next is `Parts 1`.
-	newSheetName: (design) => {
-		const count = design.sheets.filter((sheet) => sheet.workspace === 'packaging').length;
-		return count ? `Parts ${count}` : 'Deck';
-	},
+	sheetTypes: PACKAGING_SHEET_TYPES,
 	dataScope: 'document',
 	capabilities: { folding: true, assembly: true },
 	// Board is creased and cut with a drag knife; supports cannot be routed.
@@ -247,13 +281,20 @@ export const PACKAGING_WORKSPACE: Workspace<'packaging'> = {
 		return template && placedPart(addPart(design, template, () => crypto.randomUUID()));
 	},
 	normalize: normalizePackaging,
-	// A document's first packaging sheet is its deck.
-	defaults: (sheetId) => createDefaultPackaging(sheetId),
-	reconcile: resolveSupportHeights,
+	defaults: createDefaultPackaging,
+	setSheetType,
+	reconcile: (design) => resolveSupportHeights(matchInsertsToSheets(design)),
 	geometry: allGeometry,
 	validate,
-	assembly: (design, selection, view) =>
-		buildBoxedAssembly(design, selection?.kind === 'support' ? selection.id : null, view),
+	assembly(design, selection, view) {
+		const support =
+			selection?.kind === 'support'
+				? packagingData(design).supports.find((item) => item.id === selection.id)
+				: undefined;
+		const insertId =
+			support?.insertId ?? insertForSheet(design, design.activeSheetId)?.sheetId ?? null;
+		return buildBoxedAssembly(design, support?.id ?? null, view, insertId);
+	},
 	gcodeOptions: (design, sheetId) => ({
 		headerNotes: packagingHeaderNotes(packagingSheetView(design, sheetId))
 	}),
@@ -264,6 +305,5 @@ export const PACKAGING_WORKSPACE: Workspace<'packaging'> = {
 	rotateSelection,
 	removeSelection,
 	selectionBounds,
-	protectsSheet: (design, sheetId) => design.workspaces.packaging?.deckSheetId === sheetId,
 	releaseSheet
 };

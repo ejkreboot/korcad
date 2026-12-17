@@ -65,15 +65,17 @@ UPDATE_GOLDEN=1 npm run test:unit
   folded, joist), tray, riser, and platform geometry; supports anchored to real
   surfaces; a Three.js assembly preview
 - an enclosing box for the insert, from a catalog of 153 Uline literature mailers or a
-  size of your own: fit checks, the smallest boxes that fit, a deck sized to the box,
+  size of your own: fit checks, the smallest boxes that fit, a panel sized to the box,
   and the box in 3D with its lid open or closed
-- start from a product: give its size and how many, pick a box, and get an insert to fit
+- pack products of different sizes, heights, and shapes: square, round, or the outline in an
+  SVG drawing. KorCad decides what stands on the floor and what needs a riser or a tray
+- numbered sheets, each an insert, its parts, or a box, with 3D showing what the sheet is for
 - box and insert templates (mailer, carton, tray, lid, sleeve, bridge, pad), and more from a file
 - one fold model behind the flat pattern and the 3D view, which folds and unfolds on a slider
 - stock sheets of any size
 - a board library: corrugated by flute, cardstock, and chipboard, each with its nominal
   thickness, and any color for either face, shown in 3D with its fluted edges
-- plan dimensions for the deck and box, on the canvas and in exported SVG
+- plan dimensions for the panel and box, on the canvas and in exported SVG
 - Flat Parts: parts, holes, and slots on independent sheets, with holding tabs;
   SVG import that turns closed outlines into parts and holes by how they nest
 - manufacturability validation, including every tool a sheet uses, as a list of
@@ -105,13 +107,40 @@ UPDATE_GOLDEN=1 npm run test:unit
   openings
 - multi-sheet job export
 
-## Starting from a product
+## Packing products
 
-File > **Pack a product** (and the welcome on a first visit) asks what you are packing, how many,
-what it ships in, and what it is cut from, and draws the result as you type. It lays the products
-out on the smallest deck, offers the smallest mailers that take them, and sizes the deck to the
-one you pick. Everything it decides is an ordinary setting afterwards. The Products panel changes
-a product's size later, and its openings follow.
+File > **Pack products** (and the welcome on a first visit) asks what goes in the box, what it
+ships in, and what it is cut from, and draws the result as you type. Add a row for each different
+product: its size, how many, and its shape from above. For anything irregular, pick Outline and
+open an SVG drawn at full size; its largest outline is used, and typing a length or width scales
+it in proportion.
+
+One panel holds everything, so KorCad works out how each product meets it:
+
+- A product tall enough to show above the panel stands on the floor of the box.
+- One that would be lost below the panel is lifted by a **riser**, or hung from the panel in a
+  **tray**, whichever takes less board. One riser goes under all of a product; each tray holds
+  one. Round and outlined products always get risers, since a tray has square corners.
+- The panel may stand a little lower than the tallest product would like, when that saves a riser.
+
+The side view shows the outcome, and **Held** overrules it for any product. Openings are then
+arranged on the smallest panel, the smallest mailers that take it are offered, and the panel is
+sized to the one you pick. Risers and trays that do not fit beside the panel are cut from further
+sheets. Everything decided is an ordinary setting afterwards. The Products panel changes a
+product later, and the openings and trays that hold it follow.
+
+## Sheets
+
+Sheets are numbered as they are added, and can be renamed. Each has a type, shown by its icon and
+changed from the arrow on its tab, which says what the 3D view makes up:
+
+- **Insert**: a panel with openings, stood on its folded edge. 3D shows it with its trays and
+  risers, whichever sheets those are cut from, its products, and its box.
+- **Parts**: trays, risers, and loose parts. 3D shows the insert they go in.
+- **Box**: a box to cut and fold yourself. 3D shows it on its own.
+
+A design can hold several inserts, each on a sheet of its own with its own box. Making a sheet
+another type, or deleting it, takes its insert and that insert's trays and risers with it.
 
 ## Templates
 
@@ -153,9 +182,10 @@ one of the smallest that fit, or choose Custom size and enter the inside dimensi
 any other box, closed by a hinged lid or four flaps. The panel shows the room left side to
 side, front to back, and overhead. An insert bigger than its box is a problem like any
 other and holds its programs; one with less than the clearance you asked for is only
-flagged. **Size deck to box** makes the deck fill the box, less the clearance.
+flagged. **Size panel to box** makes the panel fill the box, less the clearance. Each insert has
+a box of its own.
 
-The box is drawn around the deck on the plan, with its dimensions, and around the folded
+The box is drawn around the panel on the plan, with its dimensions, and around the folded
 insert in 3D. The Dimensions button below the plan turns the measurements off, in exported
 SVG too, where they sit in a group called `dimensions`. They are never in G-code.
 
@@ -176,12 +206,12 @@ with the flutes at edges cut across the grain direction. Colors never change a p
 The bar across the top has the File menu, the project's name, which saved and exported files
 are named after, the workspace, and the view: the flat sheet, the 3D assembly, or both side by
 side. Undo, the simulator, and the exports are at its right. The tools beside the drawing belong
-to the active sheet's workspace, and "+" on the sheet tabs adds a sheet in either. Settings are on
+to the active sheet's workspace, and "+" on the sheet tabs adds a sheet of any type. Settings are on
 the right in two tabs: Design for what you are making, and Make for the tool and machine.
 
 On a phone the drawing comes first and the settings below it. Two fingers pan and zoom.
 
-On a packaging sheet, drag the deck body to move it with its openings, its edges
+On an insert sheet, drag the panel to move it with its openings, its edges
 to resize it, or the outer grips to set the perimeter wall height. Draw openings
 and supports with the Cutout and Support menus; the preset you pick sets the
 semantic type, not just the outline.
@@ -210,8 +240,8 @@ and what was left out.
   drawing lands with its lower-left corner half an inch in from the sheet's.
   Outlines that cross, and parts nested inside another part's hole, import but
   fail validation.
-- On the packaging deck, each outermost outline becomes an opening of that shape,
-  named after the file and centred on the deck. Outlines inside it would fall out
+- On a packaging sheet, each outermost outline becomes an opening of that shape,
+  named after the file and centred on the insert's panel, or the sheet. Outlines inside it would fall out
   with its slug, so they are skipped. The opening is cut inside its line at the
   drawn size, so draw or scale in any clearance the product needs.
 
@@ -226,7 +256,7 @@ other shapes drawn in KorCad.
 Its members are named after the file (`logo part 3`), so a validation message says
 where to look. Groups are imported as they are: there is no ungrouping or editing
 of one member, so fix the drawing and import it again. Holding tabs on a Flat Parts
-group apply to every part; Delete removes the whole group. On the deck, openings in
+group apply to every part; Delete removes the whole group. On a panel, openings in
 a group are checked for overlap by their outlines rather than their boxes, so kerned
 letters are allowed.
 
@@ -236,7 +266,7 @@ redoes, in 2D and 3D; inside a text field the browser's own undo applies.
 
 ## Machine output
 
-Exported programs assume a 24 x 24 inch sheet, origin at the lower left, and Z
+Exported programs assume the sheet size set in the Material panel, origin at the lower left, and Z
 zero at the material surface. The spindle stays off for knife and creasing work.
 A router cuts in equal passes no deeper than the tool's depth per pass; a drag
 knife cuts in the tool's number of passes and scores in one. Before a knife

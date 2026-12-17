@@ -31,7 +31,7 @@ at the lower left.
   Tailwind, because it is too verbose. A workspace's own styles are scoped to its components.
 - **The shell names no workspace.** Outside `features/<workspace>` and
   `components/workspaces/<workspace>`, code and UI text stay generic: no packaging vocabulary
-  (deck, pocket, flute, board, insert) and no knife-only framing. A drag knife is one machine mode
+  (panel, pocket, flute, board, insert) and no knife-only framing. A drag knife is one machine mode
   among others.
 - **Words in the UI.** A `MachineProfile` is a **tool** to the operator (Tool panel, "Cut with",
   "New tool", "Tool name"): the cutter and how it is driven. "Machine" means the whole CNC,
@@ -64,7 +64,7 @@ src/lib/
     design/      types, workspace (WorkspaceDataMap), machine (SheetView), profiles, defaults,
                  normalize, validation (tool settings), diagnostics (message and target),
                  dimensions (plan measurements and reference outlines),
-                 material (preset files)
+                 material (preset files), sheets (naming them)
     cam/         stages, compensation, routing, tabs (router bridges), gcode, simulation,
                  surface (the table's surface map), arcs (G2 and G3 from declared curves)
     export/      svg, design-file (envelope)
@@ -81,11 +81,11 @@ src/lib/
     packaging/     types, view, actions, geometry/perimeter/supports, folds, levels, mounting,
                    anchoring, placement, paths (CAM intent), assembly, validation, gcode,
                    boards (types, colours, how they look), enclosure (fit, plan dimensions,
-                   sizing the deck), box-catalog (Uline's sizes), enclosure-assembly (the insert
-                   in its box), templates (the format and built-in styles), template-net (one laid
+                   sizing the panel), box-catalog (Uline's sizes), enclosure-assembly (the insert
+                   in its box), products (plans, openings, where each stands), templates (the format and built-in styles), template-net (one laid
                    out), parts (template parts in the document), hosts (what an opening is cut
-                   into), planner (a design from a product),
-                   import (SVG outlines to deck openings)
+                   into), planner (a design from what it holds),
+                   import (SVG outlines to openings)
     flat-parts/    types, view, actions, geometry, validation, manipulation, presets,
                    import (SVG outlines to parts and holes by nesting depth)
   editor/        state.svelte.ts (sole owner of the document), tools, outline-draft, history,
@@ -123,7 +123,7 @@ type DesignState = {
 	stock: StockSettings; // units, thickness, sheet size, grain, minimum web, tab width/count/height
 	toolpathOrder: ToolpathOrder;
 	machineProfiles: MachineProfile[];
-	sheets: Sheet[]; // { id, name, workspace, machineProfileId }
+	sheets: Sheet[]; // { id, name, workspace, type, machineProfileId }
 	activeSheetId: string;
 	workspaces: WorkspaceData; // { packaging?: PackagingData, flatParts?: FlatPartsData }
 };
@@ -138,9 +138,19 @@ type DesignState = {
   depth: `SheetView.cutDepth` is the material's thickness plus the profile's `cutPast` (into
   the mat or spoilboard), and a change of material keeps cuts through. `overcut` is unrelated:
   how far a closed cut runs on past its start (Closing overcut in the UI).
-- **Packaging data covers the whole document.** The deck sheet is `deckSheetId` (never assume
-  it is `'deck'`). Read it through `packagingView` or `packagingSheetView`, and write it with
-  `withPackaging`. Every packaging sheet must use the same fabrication mode.
+- **A sheet has a type**, one of its workspace's `sheetTypes`, and the 3D view goes by it.
+  Packaging's are `insert` (a panel, made up with everything that goes with it, wherever that is
+  cut), `parts` (trays, risers, loose parts; shows the insert they go in), and `box` (template
+  parts alone). `reconcile` gives a sheet of type `insert` its insert; `Workspace.setSheetType`
+  takes off what only the old type had. Sheets are called Sheet 1, Sheet 2 (`nextSheetName`), and
+  none is special: any can be renamed or deleted but the last.
+- **Packaging data covers the whole document**, with any number of inserts. `Insert` is one panel,
+  its perimeter, and its box, named by the sheet it is cut from; a `Support` names its insert
+  (`insertId`) apart from its own sheet (`sheetId`), and a panel opening its panel's sheet. Code
+  about one insert reads it flat: `packagingView(design, insertId)` on that insert's machine, or
+  `packagingSheetView(design, sheetId)` for a sheet and the insert it is about. `view.supports` is
+  every insert's, so use `insertSupports(view)` for one. Write with `withInsert` and
+  `withPackaging`. Every sheet one insert is cut from must use the same fabrication mode.
 - **Flat Parts data belongs to one sheet**, at `workspaces.flatParts.sheets[sheetId].entities`: parts
   (`profile`, cut outside) and holes (`hole`, cut inside). A `path` entity stores its `outline` as
   fractions of its box, so moving and resizing work as for any shape. A path comes from an import
@@ -153,8 +163,8 @@ type DesignState = {
   and duplicates, wind counter-clockwise, measure nesting depth); each workspace decides what a
   depth means. Flat Parts: even is a part, odd a hole, because a closed through-cut frees
   whatever it encloses; a part nested in a hole is rejected by validation, since holes are cut
-  before parts are released. Packaging: depth 0 becomes an imported `profile` pocket on the
-  deck sheet, and anything deeper is skipped.
+  before parts are released. Packaging: depth 0 becomes an imported `profile` pocket, and
+  anything deeper is skipped.
 - **Imported groups.** An import yielding 2+ parts (Flat Parts) or 2+ openings (packaging) makes
   an `EntityGroup` (`core/design/types.ts`): `FlatPartsSheet.groups` with `FlatPartsEntity.groupId`,
   `PackagingData.pocketGroups` with `Pocket.groupId`. Groups are atomic: membership is fixed at
@@ -190,7 +200,7 @@ type DesignState = {
   when the current values differ from it; the page stores links under `MATERIAL_FILE_KEY` and
   `SURFACE_FILE_KEY`, without the handle.
 - **One net per part.** Every folded part is described once, as panels joined at hinges
-  (`core/fold/net.ts`). `deckNet`, `supportNet`, `pocketPanels`, and `templateNet` draw a part's
+  (`core/fold/net.ts`). `insertNet`, `supportNet`, `pocketPanels`, and `templateNet` draw a part's
   cuts and creases and, from the same points, the panels they leave. Regions, openings, and the
   whole 3D model come from those panels, folded by `foldNet`; `assembly.ts` knows no kind of part.
   Never work out a folded shape by hand: add the panel where its cut is drawn. A fold is `down`
@@ -202,12 +212,21 @@ type DesignState = {
   `TemplatePart` names its template and sizes; a template from a file is kept in the design
   (`PackagingData.templates`) while a part uses it. `readTemplate` refuses a bad file with a
   reason. A new style is a new entry there, plus a check in `templates.spec.ts` that it folds to
-  the size it promises. The deck's perimeters and the supports keep builders of their own.
-- **Products and the planner.** `Pocket.productId` says what stands in an opening. Changing a
-  product resizes its openings. `planPack` works a whole design out from a product, a count, and a
-  box; the start dialog draws from the same function, so its picture is what it makes. A box must
+  the size it promises. An insert's perimeters and the supports keep builders of their own.
+- **Products.** A `Product` has a plan (`box`, `round`, or an `outline` in fractions of its length and
+  width) and a height. `Pocket.productId` or a tray's `Support.productId` says what holds one;
+  changing a product's plan reshapes both. `standingProducts` is the one answer to where each
+  stands: on the highest riser under its opening, on its tray's bottom, or on the floor. A box must
   take the products as well as the insert (`packedBounds`).
-- **Enclosing box.** `PackagingData.enclosure` is the bought box the insert goes in, or `null`,
+- **The planner** (`planner.ts`) works an insert out from products, counts, and a box. `chooseHolds`
+  tries panel heights and takes the one needing fewest parts and holding each product nearest to
+  60% of its height: the floor is free, a riser or tray costs one part, and between those two the
+  one with less board wins. `arrangements` then packs each product's block of openings on a skyline,
+  over widths and orders, keeping several because a box may not take the smallest. It is
+  deterministic. The pack dialog draws from the same functions, so its pictures are what it makes.
+  `planner.spec.ts` cuts every mix of five unlike products on three boards and requires no
+  diagnostics: run it after touching supports, trays, or placement.
+- **Enclosing box.** `Insert.enclosure` is the bought box that insert goes in, or `null`,
   measured by its inside and saved with its dimensions even when it came from the catalog. It is
   never cut. Fit is judged against the bounds of the folded insert (`assemblyBounds` over
   `buildAssembly`), so anything the 3D model shows counts. An insert bigger than the box is a
@@ -227,11 +246,11 @@ type DesignState = {
 - **Plan annotations.** `Workspace.annotations` returns `Dimension`s and reference `Guide`s, which
   the canvas draws and `designSvg` puts in a group of their own. They are not geometry, so no
   program contains them.
-- A support's height is relational: it names an anchor (`box-floor`, `deck-top`,
-  `deck-underside`, or `support-top`) plus an offset, and its height is `fixed` or `span`.
+- A support's height is relational: it names an anchor (`box-floor`, `panel-top`,
+  `panel-underside`, or `support-top`) plus an offset, and its height is `fixed` or `span`.
   `resolveSupportHeights` runs in packaging's `reconcile` on every mutation and on import. A drop
   gesture picks a relationship through `anchoring.ts`, never a raw Z. A new riser spans to the
-  deck underside, and validation rejects a fixed support taller than the space under the deck,
+  panel's underside, and validation rejects a fixed support taller than the space under the panel,
   allowing 0.5 mm of assembly slop.
 
 ### Editor state
@@ -281,8 +300,8 @@ Never mutate inputs along the way.
   it on both motion time and travel. On small jobs it matches brute force (`sequencing.spec.ts`).
 - **Stages and chains are route constraints, so state no more than the process needs.** A chain
   is routed as one unit, and a stage is cut whole before the next. Splitting one outline across
-  two stages made the tool go round a folded deck twice; a fold chain spanning opposite deck
-  edges made it cross the deck between them. One outline is one stage, and folds on different
+  two stages made the tool go round a folded panel twice; a fold chain spanning opposite panel
+  edges made it cross the panel between them. One outline is one stage, and folds on different
   edges chain per edge. No workspace uses `frame` any more.
 - **Holding tabs.** On a knife a tab is a gap, and the release cut splits into open runs. On a
   router the contour stays closed and carries `holdingTabs`. `bridgeTabbedContour`
@@ -409,7 +428,13 @@ Never mutate inputs along the way.
   current value. Words are used on commands, and glyphs on tools.
 - **Look.** Colours, radii, and shadows are the variables at the top of `app.css`. The logo's navy
   is for words and primary actions, its blue only for what is chosen, and red and amber only for
-  what is wrong. Divide with hairlines and space, not boxes within boxes.
+  what is wrong. Divide with hairlines and space, not boxes within boxes. Type is 13px, labels 12px,
+  weights 400, 500, and 600 only. Fields and plain buttons are filled, not outlined, until used. A
+  field's unit goes inside it (`<span class="measure" data-unit>`), never in its label. A lone
+  on-or-off is a `.check` switch; several of a kind are a `.checkrow`. `app.css` is a plain
+  stylesheet: `:global()` there is invalid and the browser drops the whole rule.
+- **3D controls** are one short bar at the foot of the viewer, with fading behind See through. It
+  sizes to its pane by a container query, because Split can make that narrower than a phone.
 - **First visit.** `StartDialog` opens once (`VISITED_KEY`) on the default workspace's `starter`;
   e2e's `gotoEditor` starts past it, and `togglePanel` finds a panel in its tab.
 
@@ -438,7 +463,8 @@ Next directions:
 - Rotate (imported groups can), copy, paste, and keyboard nudge for the selection. A canvas
   rotation handle for groups.
 - Packaging: port the calibration coupon, edit fold direction by clicking a fold on the canvas,
-  and add bridge tabs on the routed deck outline.
+  and add bridge tabs on the routed panel outline. Stack several inserts in one box. Draw a
+  product's outline in the pack dialog, or take it from a DXF.
 - Later: laser and vinyl tools, with `engrave`, `mark`, and `drill` operations. Geometric hit
   testing. Shared nesting once a second workspace needs it (it lives in
   `packaging/placement.ts` for now). Offline PWA support (the manifest is already there).

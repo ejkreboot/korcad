@@ -1,5 +1,5 @@
 import type { DesignState } from '$lib/core/design/types.js';
-import type { Workspace } from '../workspaces.js';
+import type { SheetType, Workspace } from '../workspaces.js';
 import {
 	entitySheetId,
 	findEntity,
@@ -53,12 +53,20 @@ function untabbedPartNotes(design: DesignState, sheetId: string) {
 	};
 }
 
+const FLAT_SHEET_TYPES: readonly SheetType[] = [
+	{
+		id: 'flat',
+		label: 'Flat parts',
+		description: 'Parts with holes and slots, cut from sheet stock',
+		icon: 'category'
+	}
+];
+
 export const FLAT_PARTS_WORKSPACE: Workspace<'flatParts'> = {
 	id: 'flatParts',
 	label: 'Flat Parts',
 	icon: 'category',
-	newSheetName: (design) =>
-		`Sheet ${design.sheets.filter((sheet) => sheet.workspace === 'flatParts').length + 1}`,
+	sheetTypes: FLAT_SHEET_TYPES,
 	dataScope: 'sheet',
 	capabilities: { folding: false, assembly: false },
 	// Flat parts start on a router; a knife is still available from the Tool panel.
@@ -94,7 +102,21 @@ export const FLAT_PARTS_WORKSPACE: Workspace<'flatParts'> = {
 	],
 	normalize: normalizeFlatParts,
 	defaults: createDefaultFlatParts,
-	reconcile: (design) => design,
+	// Every sheet has its own list of parts, empty until something is drawn on it.
+	reconcile: (design) => {
+		const data = design.workspaces.flatParts;
+		const missing = design.sheets.filter(
+			(sheet) => sheet.workspace === 'flatParts' && !data?.sheets[sheet.id]
+		);
+		if (!data || !missing.length) return design;
+		const empty = Object.fromEntries(
+			missing.map((sheet) => [sheet.id, { entities: [], groups: [] }])
+		);
+		return {
+			...design,
+			workspaces: { ...design.workspaces, flatParts: { sheets: { ...data.sheets, ...empty } } }
+		};
+	},
 	geometry: flatPartsGeometry,
 	validate: validateFlatParts,
 	gcodeOptions: untabbedPartNotes,
@@ -130,6 +152,6 @@ export const FLAT_PARTS_WORKSPACE: Workspace<'flatParts'> = {
 			top: entity.y + entity.h
 		};
 	},
-	protectsSheet: () => false,
+	setSheetType: (design) => design,
 	releaseSheet: releaseFlatPartsSheet
 };

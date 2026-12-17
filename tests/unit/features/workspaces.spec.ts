@@ -1,3 +1,5 @@
+import { nextSheetName } from '$lib/core/design/sheets.js';
+import { createInsert } from '$lib/features/packaging/defaults.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -20,6 +22,7 @@ import {
 	WORKSPACES
 } from '$lib/features/workspaces.js';
 import {
+	packagingSheet,
 	FIXTURE_DESIGNS,
 	foldedDesign,
 	patchDesign,
@@ -66,14 +69,17 @@ describe('the registry', () => {
 		const design = flatPartsDesign();
 		expect(sheetForWorkspace(design, 'flatParts')).toBe('sheet');
 		expect(sheetForWorkspace(design, 'packaging')).toBe('deck');
-		expect(sheetForWorkspace(createDefaultDesign(), 'packaging')).toBe('deck');
+		expect(sheetForWorkspace(createDefaultDesign(), 'packaging')).toBe('sheet-1');
 		expect(sheetForWorkspace(createDefaultDesign(), 'flatParts')).toBeNull();
 	});
 
 	it('creates the data a new document starts with', () => {
-		expect(PACKAGING_WORKSPACE.defaults('deck')).toEqual(
-			createDefaultDesign().workspaces.packaging
-		);
+		const { workspaces, sheets } = createDefaultDesign();
+		expect(sheets).toMatchObject([{ name: 'Sheet 1', type: 'insert' }]);
+		expect(workspaces.packaging).toEqual({
+			...PACKAGING_WORKSPACE.defaults(),
+			inserts: [createInsert('sheet-1')]
+		});
 		expect(createDefaultDesign('packaging')).toEqual(createDefaultDesign());
 	});
 
@@ -93,17 +99,28 @@ describe('the registry', () => {
 			{ ...createDefaultDesign().machineProfiles[0], name: 'Router', fabricationMode: 'router' }
 		]);
 		expect(createDefaultDesign().machineProfiles[0]?.fabricationMode).toBe('knife');
-		expect(flatParts.workspaces.flatParts?.sheets[flatParts.activeSheetId]).toEqual({
-			entities: [],
-			groups: []
-		});
 	});
 
-	it('makes the first packaging sheet a project gains its deck', () => {
-		const flatParts = createDefaultDesign('flatParts');
-		expect(PACKAGING_WORKSPACE.newSheetName(flatParts)).toBe('Deck');
-		expect(PACKAGING_WORKSPACE.defaults('sheet-2').deckSheetId).toBe('sheet-2');
-		expect(PACKAGING_WORKSPACE.newSheetName(createDefaultDesign())).toBe('Parts 1');
+	it('gives a sheet what its type says it has', () => {
+		const flat = createDefaultDesign('flatParts');
+		const add = (type: string) =>
+			reconcileDocument({
+				...flat,
+				sheets: [...flat.sheets, { ...packagingSheet('new', 'Sheet 2'), type }],
+				workspaces: { ...flat.workspaces, packaging: PACKAGING_WORKSPACE.defaults() }
+			});
+		expect(packagingData(add('insert')).inserts).toEqual([createInsert('new')]);
+		for (const type of ['parts', 'box']) {
+			expect(packagingData(add(type)).inserts).toEqual([]);
+			expect(validateDocument(add(type))).toEqual([]);
+		}
+	});
+
+	it('numbers sheets one past the last, whatever they are for', () => {
+		const named = (...names: string[]) => nextSheetName(names.map((name) => ({ name })));
+		expect(named()).toBe('Sheet 1');
+		expect(named('Sheet 1', 'Lid', 'Sheet 4')).toBe('Sheet 5');
+		expect(named('My Sheet 9')).toBe('Sheet 1');
 	});
 });
 
@@ -120,7 +137,7 @@ describe('document-wide dispatch', () => {
 	});
 
 	it('validates every workspace present', () => {
-		const broken = patchDesign(foldedDesign(), { deckW: 5000 });
+		const broken = patchDesign(foldedDesign(), { panelW: 5000 });
 		expect(validateDocument(broken)).toEqual(validate(broken));
 		expect(validateDocument(broken).length).toBeGreaterThan(0);
 		expect(validateDocument({ ...broken, workspaces: {} })).toEqual([]);
@@ -171,11 +188,13 @@ describe('packaging through the registry', () => {
 		).toEqual(buildAssembly(design, null));
 	});
 
-	it('labels openings on the deck and supports on the sheet they are cut from', () => {
+	it('labels openings on the panel and supports on the sheet they are cut from', () => {
 		const design = supportDesign();
 		const pocket = packagingData(design).pockets[0]!;
 		expect(PACKAGING_WORKSPACE.labels(design, 'deck')).toEqual([
-			{ name: pocket.name, x: pocket.x + 5, y: pocket.y + pocket.h - 9 }
+			{ name: pocket.name, x: pocket.x + 5, y: pocket.y + pocket.h - 9 },
+			// A tray is named at its opening too, though it is cut from another sheet.
+			expect.objectContaining({ name: 'Tablet tray' })
 		]);
 		expect(PACKAGING_WORKSPACE.labels(design, 'parts').map((label) => label.name)).toEqual([
 			'Tablet tray',
@@ -216,11 +235,23 @@ describe('packaging through the registry', () => {
 		});
 	});
 
-	it('protects the deck sheet and releases the supports cut from a parts sheet', () => {
+	it('releases what is cut from a sheet, and with an insert its supports wherever they are cut', () => {
 		const design = supportDesign();
-		expect(PACKAGING_WORKSPACE.protectsSheet(design, 'deck')).toBe(true);
-		expect(PACKAGING_WORKSPACE.protectsSheet(design, 'parts')).toBe(false);
-		expect(packagingData(PACKAGING_WORKSPACE.releaseSheet(design, 'parts')).supports).toEqual([]);
+		const parts = packagingData(PACKAGING_WORKSPACE.releaseSheet(design, 'parts'));
+		expect(parts.supports).toEqual([]);
+		expect(parts.inserts).toHaveLength(1);
+		const insert = packagingData(PACKAGING_WORKSPACE.releaseSheet(design, 'deck'));
+		expect(insert).toMatchObject({ inserts: [], supports: [], pockets: [] });
+	});
+
+	it('takes the insert off a sheet made another type, and puts one on a sheet made an insert', () => {
+		const design = supportDesign();
+		const boxed = PACKAGING_WORKSPACE.setSheetType(design, 'deck', 'box');
+		expect(boxed.sheets[0]?.type).toBe('box');
+		expect(packagingData(boxed)).toMatchObject({ inserts: [], supports: [], pockets: [] });
+		const two = reconcileDocument(PACKAGING_WORKSPACE.setSheetType(design, 'parts', 'insert'));
+		expect(packagingData(two).inserts.map((insert) => insert.sheetId)).toEqual(['deck', 'parts']);
+		expect(packagingData(two).supports).toHaveLength(2);
 	});
 
 	it('withholds the support tool from a router, whose board does not fold', () => {

@@ -104,7 +104,7 @@ G1 Z-0.9 F250
 G1 X38.1 Y77.7 F1000
 G0 Z3
 
-; 5: score [down] perimeter-deck-fold
+; 5: score [down] perimeter-fold
 G0 X76.2 Y77.7
 G1 Z-0.3 F250 ; swivel
 G1 X76.243 Y77.704 F1000
@@ -129,7 +129,7 @@ G1 Z-0.9 F250
 G1 X76.2 Y531.9 F1000
 G0 Z3
 
-; 6: score [down] perimeter-deck-fold
+; 6: score [down] perimeter-fold
 G0 X77.95 Y533.65
 G1 Z-0.3 F250 ; swivel
 G1 X77.993 Y533.646 F1000
@@ -145,7 +145,7 @@ G1 Z-0.9 F250
 G1 X531.9 Y533.4 F1000
 G0 Z3
 
-; 7: score [down] perimeter-deck-fold
+; 7: score [down] perimeter-fold
 G0 X533.65 Y531.65
 G1 Z-0.3 F250 ; swivel
 G1 X533.646 Y531.607 F1000
@@ -161,7 +161,7 @@ G1 Z-0.9 F250
 G1 X533.4 Y77.7 F1000
 G0 Z3
 
-; 8: score [down] perimeter-deck-fold
+; 8: score [down] perimeter-fold
 G0 X531.65 Y75.95
 G1 Z-0.3 F250 ; swivel
 G1 X531.607 Y75.954 F1000

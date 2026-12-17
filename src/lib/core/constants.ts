@@ -28,4 +28,4 @@ export const DESIGN_FORMAT = 'korcad-design';
  * no legacy designs to upgrade: a shape change bumps this and regenerates the
  * serialization fixture.
  */
-export const DESIGN_VERSION = 10;
+export const DESIGN_VERSION = 11;

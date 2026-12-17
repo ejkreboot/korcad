@@ -2,14 +2,14 @@
 	import { display, parseDisplay } from '$lib/core/units.js';
 	import type { Side } from '$lib/core/design/types.js';
 	import type {
-		PackagingData,
+		Insert,
 		Pocket,
 		Support,
 		SupportAnchor,
 		SupportMount
 	} from '$lib/features/packaging/types.js';
 	import { CUTOUT_PRESETS, SUPPORT_PRESETS } from '$lib/features/packaging/presets.js';
-	import { canSpanToDeck } from '$lib/features/packaging/levels.js';
+	import { canSpanToPanel } from '$lib/features/packaging/levels.js';
 	import { supportHasAncestor } from '$lib/features/packaging/mounting.js';
 	import { regionOf } from '$lib/features/packaging/regions.js';
 	import { packagingActions } from '$lib/features/packaging/actions.js';
@@ -19,14 +19,14 @@
 	import ProductsPanel from './ProductsPanel.svelte';
 
 	/**
-	 * Packaging's selection panels: the selected opening or support, or the deck
+	 * Packaging's selection panels: the selected opening or support, or the panel
 	 * when nothing is selected. Mounted only for a packaging sheet.
 	 */
 	let { editor }: { editor: EditorState } = $props();
 
 	const actions = $derived(packagingActions(editor));
 	const design = $derived(editor.design);
-	/** The active sheet as packaging sees it: deck, perimeter, pockets, supports. */
+	/** The active sheet as packaging sees it: panel, perimeter, pockets, supports. */
 	const packaging = $derived(actions.view);
 	const units = $derived(design.stock.units);
 	const pocket = $derived(packaging.pockets.find((p) => p.id === actions.selectedPocketId));
@@ -37,14 +37,29 @@
 	);
 	const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left'];
 
+	const sheet = $derived(design.sheets.find((item) => item.id === design.activeSheetId));
+	const sheetType = $derived(editor.workspace.sheetTypes.find((type) => type.id === sheet?.type));
+	/** Whether the insert being looked at is cut from this sheet, rather than only supported by it. */
+	const onInsert = $derived(packaging.insertId === design.activeSheetId);
+	const insertName = $derived(
+		design.sheets.find((item) => item.id === packaging.insertId)?.name ?? null
+	);
+	const aboutSheet = $derived(
+		sheet?.type === 'box'
+			? 'A box to cut and fold yourself. Add one from the Template tool, and 3D shows it on its own.'
+			: insertName
+				? `Trays, risers, and loose parts for the insert on ${insertName}, which is what 3D shows. Select one to edit it, or draw one with the Support tool.`
+				: 'Trays, risers, and loose parts. Add a sheet of type Insert for them to go in.'
+	);
+
 	const unitLabel = $derived(units === 'in' ? 'in' : 'mm');
 	const mm = (value: number) => display(value, units);
 
 	type NumericKey<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];
 
-	function setPackaging(key: NumericKey<PackagingData>, raw: string): void {
+	function setInsert(key: NumericKey<Insert>, raw: string): void {
 		const value = parseDisplay(raw, units);
-		if (Number.isFinite(value)) actions.setPackaging(key, value);
+		if (Number.isFinite(value)) actions.setInsert(key, value);
 	}
 	function setPocket(key: keyof Pocket, raw: string): void {
 		if (!pocket) return;
@@ -77,16 +92,16 @@
 	}
 
 	/**
-	 * The anchors this support may use. A tray is always slung under the deck,
+	 * The anchors this support may use. A tray is always slung under the panel,
 	 * and a support cannot stand on itself or on anything standing on it.
 	 */
 	const anchorOptions = $derived.by((): { value: string; label: string }[] => {
 		if (!support) return [];
-		if (support.kind === 'tray') return [{ value: 'deck-underside', label: 'Underside of deck' }];
+		if (support.kind === 'tray') return [{ value: 'panel-underside', label: 'Underside of panel' }];
 		return [
 			{ value: 'box-floor', label: 'Box floor' },
-			{ value: 'deck-top', label: 'Top of deck' },
-			{ value: 'deck-underside', label: 'Underside of deck' },
+			{ value: 'panel-top', label: 'Top of panel' },
+			{ value: 'panel-underside', label: 'Underside of panel' },
 			...packaging.supports
 				.filter(
 					(candidate) =>
@@ -119,7 +134,7 @@
 		// A height that can no longer span falls back to the height it had, so
 		// the part never silently collapses to nothing.
 		const heightMode: Support['heightMode'] =
-			support.heightMode === 'span' && !canSpanToDeck({ ...support, mount }, actions.view)
+			support.heightMode === 'span' && !canSpanToPanel({ ...support, mount }, actions.view)
 				? 'fixed'
 				: support.heightMode;
 		actions.updateSupport(support.id, { mount, heightMode });
@@ -178,40 +193,48 @@
 				/>
 			</label>
 			<label class="field">
-				X from left ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(pocketGroup.box.x)}
-					onchange={(e) => movePocketGroupTo('x', e.currentTarget.value)}
-				/>
+				X from left
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(pocketGroup.box.x)}
+						onchange={(e) => movePocketGroupTo('x', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Y from bottom ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(pocketGroup.box.y)}
-					onchange={(e) => movePocketGroupTo('y', e.currentTarget.value)}
-				/>
+				Y from bottom
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(pocketGroup.box.y)}
+						onchange={(e) => movePocketGroupTo('y', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Width ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(pocketGroup.box.w)}
-					onchange={(e) => scalePocketGroupTo('w', e.currentTarget.value)}
-				/>
+				Width
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(pocketGroup.box.w)}
+						onchange={(e) => scalePocketGroupTo('w', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Height ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(pocketGroup.box.h)}
-					onchange={(e) => scalePocketGroupTo('h', e.currentTarget.value)}
-				/>
+				Height
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(pocketGroup.box.h)}
+						onchange={(e) => scalePocketGroupTo('h', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 		</div>
 		<p class="help">
@@ -268,50 +291,60 @@
 			</label>
 
 			<label class="field">
-				X from left ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(pocket.x)}
-					oninput={(e) => setPocket('x', e.currentTarget.value)}
-				/>
+				X from left
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(pocket.x)}
+						oninput={(e) => setPocket('x', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Y from bottom ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(pocket.y)}
-					oninput={(e) => setPocket('y', e.currentTarget.value)}
-				/>
+				Y from bottom
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(pocket.y)}
+						oninput={(e) => setPocket('y', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Width ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(pocket.w)}
-					oninput={(e) => setPocket('w', e.currentTarget.value)}
-				/>
+				Width
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(pocket.w)}
+						oninput={(e) => setPocket('w', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Height ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(pocket.h)}
-					oninput={(e) => setPocket('h', e.currentTarget.value)}
-				/>
+				Height
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(pocket.h)}
+						oninput={(e) => setPocket('h', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			{#if pocket.shape === 'rounded'}
 				<label class="field">
-					Corner radius ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(pocket.cornerRadius)}
-						oninput={(e) => setPocket('cornerRadius', e.currentTarget.value)}
-					/>
+					Corner radius
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(pocket.cornerRadius)}
+							oninput={(e) => setPocket('cornerRadius', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 			{/if}
 		</div>
@@ -336,22 +369,26 @@
 
 			<div class="form-grid" style="margin-top: 10px">
 				<label class="field">
-					Wall depth ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(pocket.wallDepth)}
-						oninput={(e) => setPocket('wallDepth', e.currentTarget.value)}
-					/>
+					Wall depth
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(pocket.wallDepth)}
+							oninput={(e) => setPocket('wallDepth', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Corner relief ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(pocket.relief)}
-						oninput={(e) => setPocket('relief', e.currentTarget.value)}
-					/>
+					Corner relief
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(pocket.relief)}
+							oninput={(e) => setPocket('relief', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
 					Glue flange
@@ -366,13 +403,15 @@
 				</label>
 				{#if pocket.flangeEnabled}
 					<label class="field">
-						Flange ({unitLabel})
-						<input
-							type="number"
-							step="0.001"
-							value={mm(pocket.flange)}
-							oninput={(e) => setPocket('flange', e.currentTarget.value)}
-						/>
+						Flange
+						<span class="measure" data-unit={unitLabel}
+							><input
+								type="number"
+								step="0.001"
+								value={mm(pocket.flange)}
+								oninput={(e) => setPocket('flange', e.currentTarget.value)}
+							/></span
+						>
 					</label>
 				{/if}
 			</div>
@@ -396,22 +435,26 @@
 			{#if SIDES.some((side) => pocket.pulls[side])}
 				<div class="form-grid" style="margin-top: 10px">
 					<label class="field">
-						Pull diameter ({unitLabel})
-						<input
-							type="number"
-							step="0.001"
-							value={mm(pocket.pullDiameter)}
-							oninput={(e) => setPocket('pullDiameter', e.currentTarget.value)}
-						/>
+						Pull diameter
+						<span class="measure" data-unit={unitLabel}
+							><input
+								type="number"
+								step="0.001"
+								value={mm(pocket.pullDiameter)}
+								oninput={(e) => setPocket('pullDiameter', e.currentTarget.value)}
+							/></span
+						>
 					</label>
 					<label class="field">
-						Wall reach ({unitLabel})
-						<input
-							type="number"
-							step="0.001"
-							value={mm(pocket.pullDepth)}
-							oninput={(e) => setPocket('pullDepth', e.currentTarget.value)}
-						/>
+						Wall reach
+						<span class="measure" data-unit={unitLabel}
+							><input
+								type="number"
+								step="0.001"
+								value={mm(pocket.pullDepth)}
+								oninput={(e) => setPocket('pullDepth', e.currentTarget.value)}
+							/></span
+						>
 					</label>
 				</div>
 			{/if}
@@ -467,44 +510,52 @@
 				</select>
 			</label>
 			<label class="field">
-				Width ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(support.w)}
-					oninput={(e) => setSupport('w', e.currentTarget.value)}
-				/>
+				Width
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(support.w)}
+						oninput={(e) => setSupport('w', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Depth ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(support.d)}
-					oninput={(e) => setSupport('d', e.currentTarget.value)}
-				/>
+				Depth
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(support.d)}
+						oninput={(e) => setSupport('d', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Height ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(support.h)}
-					readonly={support.heightMode === 'span'}
-					title={support.heightMode === 'span'
-						? 'Derived from the gap up to the deck underside'
-						: undefined}
-					oninput={(e) => setSupport('h', e.currentTarget.value)}
-				/>
+				Height
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(support.h)}
+						readonly={support.heightMode === 'span'}
+						title={support.heightMode === 'span'
+							? 'Derived from the gap up to the panel underside'
+							: undefined}
+						oninput={(e) => setSupport('h', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Glue flange ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(support.flange)}
-					oninput={(e) => setSupport('flange', e.currentTarget.value)}
-				/>
+				Glue flange
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(support.flange)}
+						oninput={(e) => setSupport('flange', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field wide">
 				Cutting sheet
@@ -512,8 +563,8 @@
 					value={support.sheetId}
 					onchange={(e) => actions.resizeSupport(support.id, { sheetId: e.currentTarget.value })}
 				>
-					{#each design.sheets.filter((candidate) => candidate.workspace === 'packaging') as sheet (sheet.id)}
-						<option value={sheet.id}>{sheet.name}</option>
+					{#each design.sheets.filter((candidate) => candidate.workspace === 'packaging') as option (option.id)}
+						<option value={option.id}>{option.name}</option>
 					{/each}
 				</select>
 			</label>
@@ -524,7 +575,7 @@
 					value={anchorValue}
 					disabled={support.kind === 'tray'}
 					title={support.kind === 'tray'
-						? 'A recessed tray always hangs under the deck'
+						? 'A recessed tray always hangs under the panel'
 						: 'The surface this part is built from'}
 					onchange={(e) => setAnchor(e.currentTarget.value)}
 				>
@@ -534,14 +585,16 @@
 				</select>
 			</label>
 			<label class="field">
-				Mount offset ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(support.mount.offset)}
-					title="Distance away from the mounting surface"
-					oninput={(e) => setMountOffset(e.currentTarget.value)}
-				/>
+				Mount offset
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(support.mount.offset)}
+						title="Distance away from the mounting surface"
+						oninput={(e) => setMountOffset(e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			{#if support.kind !== 'tray'}
 				<label class="field">
@@ -551,8 +604,8 @@
 						onchange={(e) => setHeightMode(e.currentTarget.value as Support['heightMode'])}
 					>
 						<option value="fixed">Fixed height</option>
-						<option value="span" disabled={!canSpanToDeck(support, actions.view)}>
-							Spans to deck
+						<option value="span" disabled={!canSpanToPanel(support, actions.view)}>
+							Spans to panel
 						</option>
 					</select>
 				</label>
@@ -560,22 +613,26 @@
 
 			{#if support.kind === 'tray'}
 				<label class="field">
-					Deck overlap ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(support.overlap)}
-						oninput={(e) => setSupport('overlap', e.currentTarget.value)}
-					/>
+					Panel overlap
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(support.overlap)}
+							oninput={(e) => setSupport('overlap', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Wall taper ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(support.taper)}
-						oninput={(e) => setSupport('taper', e.currentTarget.value)}
-					/>
+					Wall taper
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(support.taper)}
+							oninput={(e) => setSupport('taper', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field wide">
 					Open side
@@ -592,13 +649,15 @@
 				</label>
 			{:else}
 				<label class="field">
-					Corner seam ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(support.seam)}
-						oninput={(e) => setSupport('seam', e.currentTarget.value)}
-					/>
+					Corner seam
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(support.seam)}
+							oninput={(e) => setSupport('seam', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
 					Corner closure
@@ -648,77 +707,86 @@
 		{#if SIDES.some((side) => support.pulls[side])}
 			<div class="form-grid" style="margin-top: 10px">
 				<label class="field">
-					Pull diameter ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(support.pullDiameter)}
-						oninput={(e) => setSupport('pullDiameter', e.currentTarget.value)}
-					/>
+					Pull diameter
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(support.pullDiameter)}
+							oninput={(e) => setSupport('pullDiameter', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Wall reach ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(support.pullDepth)}
-						oninput={(e) => setSupport('pullDepth', e.currentTarget.value)}
-					/>
+					Wall reach
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(support.pullDepth)}
+							oninput={(e) => setSupport('pullDepth', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 			</div>
 		{/if}
 	</section>
 {:else if part}
 	<PartPanel {editor} {part} />
-{:else}
+{:else if onInsert}
 	<section class="panel">
-		<h2>Deck</h2>
+		<h2>Insert</h2>
 		<div class="form-grid">
 			<label class="field">
-				Deck X ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(packaging.deckX)}
-					oninput={(e) => setPackaging('deckX', e.currentTarget.value)}
-				/>
+				Panel X
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(packaging.panelX)}
+						oninput={(e) => setInsert('panelX', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Deck Y ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(packaging.deckY)}
-					oninput={(e) => setPackaging('deckY', e.currentTarget.value)}
-				/>
+				Panel Y
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(packaging.panelY)}
+						oninput={(e) => setInsert('panelY', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Deck width ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(packaging.deckW)}
-					oninput={(e) => setPackaging('deckW', e.currentTarget.value)}
-				/>
+				Panel width
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(packaging.panelW)}
+						oninput={(e) => setInsert('panelW', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Deck height ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(packaging.deckH)}
-					oninput={(e) => setPackaging('deckH', e.currentTarget.value)}
-				/>
+				Panel height
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(packaging.panelH)}
+						oninput={(e) => setInsert('panelH', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field wide">
 				Perimeter
 				<select
 					value={packaging.perimeterType}
 					onchange={(e) =>
-						actions.setPackaging(
-							'perimeterType',
-							e.currentTarget.value as PackagingData['perimeterType']
-						)}
+						actions.setInsert('perimeterType', e.currentTarget.value as Insert['perimeterType'])}
 				>
 					<option value="folded">Walls with inward glue flanges</option>
 					<option value="joist">Rolled edge joists</option>
@@ -727,31 +795,37 @@
 			</label>
 			{#if packaging.perimeterType === 'folded'}
 				<label class="field">
-					Wall ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(packaging.perimeterWall)}
-						oninput={(e) => setPackaging('perimeterWall', e.currentTarget.value)}
-					/>
+					Wall
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(packaging.perimeterWall)}
+							oninput={(e) => setInsert('perimeterWall', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Flange ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(packaging.perimeterFlange)}
-						oninput={(e) => setPackaging('perimeterFlange', e.currentTarget.value)}
-					/>
+					Flange
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(packaging.perimeterFlange)}
+							oninput={(e) => setInsert('perimeterFlange', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Corner relief ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(packaging.perimeterRelief)}
-						oninput={(e) => setPackaging('perimeterRelief', e.currentTarget.value)}
-					/>
+					Corner relief
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(packaging.perimeterRelief)}
+							oninput={(e) => setInsert('perimeterRelief', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 			{/if}
 			{#if packaging.perimeterType === 'joist'}
@@ -760,10 +834,7 @@
 					<select
 						value={packaging.joistAxis}
 						onchange={(e) =>
-							actions.setPackaging(
-								'joistAxis',
-								e.currentTarget.value as PackagingData['joistAxis']
-							)}
+							actions.setInsert('joistAxis', e.currentTarget.value as Insert['joistAxis'])}
 					>
 						<option value="vertical">Left and right</option>
 						<option value="horizontal">Top and bottom</option>
@@ -777,38 +848,47 @@
 						max="5"
 						step="1"
 						value={packaging.joistFolds}
-						oninput={(e) => actions.setPackaging('joistFolds', Number(e.currentTarget.value))}
+						oninput={(e) => actions.setInsert('joistFolds', Number(e.currentTarget.value))}
 					/>
 				</label>
 				<label class="field">
-					Joist height ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(packaging.joistHeight)}
-						oninput={(e) => setPackaging('joistHeight', e.currentTarget.value)}
-					/>
+					Joist height
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(packaging.joistHeight)}
+							oninput={(e) => setInsert('joistHeight', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 				<label class="field">
-					Joist depth ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(packaging.joistDepth)}
-						oninput={(e) => setPackaging('joistDepth', e.currentTarget.value)}
-					/>
+					Joist depth
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(packaging.joistDepth)}
+							oninput={(e) => setInsert('joistDepth', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 			{/if}
 		</div>
 		<p class="help">
-			Drag the deck or its edge grips on the canvas, or type exact dimensions here. Select an
+			Drag the panel or its edge grips on the canvas, or type exact dimensions here. Select an
 			opening or support to edit it.
 		</p>
+	</section>
+{:else}
+	<section class="panel">
+		<h2>{sheetType?.label ?? 'Sheet'}</h2>
+		<p class="help">{aboutSheet}</p>
 	</section>
 {/if}
 
 <ProductsPanel {editor} />
-<EnclosurePanel {editor} />
+{#if packaging.insertId}<EnclosurePanel {editor} />{/if}
 
 <style>
 	.host-line {

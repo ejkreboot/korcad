@@ -229,7 +229,7 @@ describe('exported programs', () => {
 	it('adds a crease program only when something is creased from the back', () => {
 		const trays = supportDesign();
 		expect(programOperations(allGeometry(trays, 'parts').paths)).toEqual(['crease', 'cut']);
-		// The deck folds only downward, so it is scored in the cut program.
+		// The panel folds only downward, so it is scored in the cut program.
 		expect(programOperations(allGeometry(trays, 'deck').paths)).toEqual(['cut']);
 		expect(programOperations(allGeometry(routerDesign()).paths)).toEqual(['cut']);
 		expect(programOperations(flatPartsGeometry(flatPartsDesign('knife'), 'sheet').paths)).toEqual([

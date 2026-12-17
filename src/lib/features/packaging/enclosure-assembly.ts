@@ -16,6 +16,7 @@ import { buildAssembly } from './assembly.js';
 import { enclosureInside, fitInsert, insertGroups, type EnclosureFit } from './enclosure.js';
 import type { AssemblyView } from '../workspaces.js';
 import type { Enclosure } from './types.js';
+import { insertForSheet, insertOn, packagingData } from './view.js';
 
 /** The box around the insert, in the 3D preview. */
 
@@ -154,24 +155,33 @@ function enclosureGroup(box: Enclosure, fit: EnclosureFit, open: boolean): Assem
 	};
 }
 
-/** The insert, folded as far as asked, inside its box when it has one and is made up. */
+/**
+ * What the active sheet is about, folded as far as asked, and an insert inside
+ * its box when it has one and is made up. `insertId` names the insert, or is
+ * `null` for a sheet whose parts stand alone.
+ */
 export function buildBoxedAssembly(
 	design: DesignState,
 	selectedSupportId: string | null,
-	{ enclosureOpen, folded }: AssemblyView
+	{ enclosureOpen, folded }: AssemblyView,
+	insertId: string | null = insertForSheet(design, design.activeSheetId)?.sheetId ?? null
 ): Assembly {
-	const insert = buildAssembly(design, selectedSupportId, folded);
-	const box = design.workspaces.packaging?.enclosure;
+	const insert = buildAssembly(design, selectedSupportId, folded, insertId);
+	const data = packagingData(design);
+	const box = insertOn(data, insertId)?.enclosure;
 	const bounds = assemblyBounds(insert.groups);
 	if (!bounds) return insert;
-	// Half unfolded, the insert spreads past its deck, and would pass through its box.
+	// Half unfolded, the insert spreads past its panel, and would pass through its box.
 	if (folded < 1) return { ...insert, extent: extentOf(bounds) };
 	// A box with no inside is reported by validation, and has nothing to draw.
 	const inner = assemblyBounds(insertGroups(insert));
 	if (!box || !inner || !(Math.min(box.length, box.width, box.height) > 0)) {
 		return {
 			...insert,
-			extent: design.workspaces.packaging?.parts.length ? extentOf(bounds) : insert.extent
+			extent:
+				insertId && !data.parts.some((item) => item.sheetId === design.activeSheetId)
+					? insert.extent
+					: extentOf(bounds)
 		};
 	}
 	const boxed = enclosureGroup(box, fitInsert(inner, box), enclosureOpen);

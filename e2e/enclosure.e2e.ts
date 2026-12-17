@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { gotoEditor, readPackagingDraft } from './helpers.js';
 
-/** The box an insert ships in: picking one, fitting the deck to it, and seeing it on the plan and in 3D. */
+/** The box an insert ships in: picking one, fitting the panel to it, and seeing it on the plan and in 3D. */
 
 const status = (page: Page) => page.locator('.status');
 const panel = (page: Page) => page.getByRole('button', { name: 'Box', exact: true });
@@ -12,7 +12,7 @@ async function pickMailer(page: Page, model = 'S-2517'): Promise<void> {
 	await page.getByLabel('Ships in').selectOption(model);
 }
 
-test('holds an insert too big for its box, until the deck is sized to it', async ({ page }) => {
+test('holds an insert too big for its box, until the panel is sized to it', async ({ page }) => {
 	await gotoEditor(page);
 	await pickMailer(page);
 	await expect(page.locator('.status.error')).toContainText('S-2517: the insert is');
@@ -26,17 +26,17 @@ test('holds an insert too big for its box, until the deck is sized to it', async
 	await page.getByRole('region', { name: 'Problems' }).getByRole('button').first().click();
 	await expect(page.getByLabel('Ships in')).toBeVisible();
 
-	await page.getByRole('button', { name: 'Size deck to box' }).click();
+	await page.getByRole('button', { name: 'Size panel to box' }).click();
 	await expect(page.locator('.status.ok')).toContainText('No problems found');
 	// 15 1/8 in, less 1/8 in each side and the walls' board.
-	await expect(page.getByLabel(/Deck width/)).toHaveValue('14.757');
+	await expect(page.getByLabel(/Panel width/)).toHaveValue('14.757');
 	await expect(page.getByRole('button', { name: 'G-code' })).toBeEnabled();
 });
 
 test('suggests mailers that fit, and turns one into a custom size', async ({ page }) => {
 	await gotoEditor(page);
-	await page.getByLabel(/Deck width/).fill('10');
-	await page.getByLabel(/Deck height/).fill('8');
+	await page.getByLabel(/Panel width/).fill('10');
+	await page.getByLabel(/Panel height/).fill('8');
 	await panel(page).click();
 	const first = page.locator('.suggestions button').first();
 	await first.click();
@@ -50,10 +50,15 @@ test('suggests mailers that fit, and turns one into a custom size', async ({ pag
 	);
 	await page.getByLabel('Ships in').selectOption('');
 	await expect(status(page)).toContainText('No problems found');
-	await expect.poll(async () => (await readPackagingDraft(page))?.enclosure).toBeNull();
+	await expect
+		.poll(
+			async () =>
+				((await readPackagingDraft(page))?.inserts as { enclosure: object | null }[])[0]?.enclosure
+		)
+		.toBeNull();
 });
 
-test('measures the deck and box on the plan and in the SVG, unless turned off', async ({
+test('measures the panel and box on the plan and in the SVG, unless turned off', async ({
 	page
 }) => {
 	await gotoEditor(page);
@@ -85,7 +90,7 @@ test('shows the box in 3D, open, closed, and hidden', async ({ page }) => {
 	await expect(lid).toHaveCount(0);
 
 	await pickMailer(page);
-	await page.getByRole('button', { name: 'Size deck to box' }).click();
+	await page.getByRole('button', { name: 'Size panel to box' }).click();
 	const canvas = page.locator('.assembly-viewer canvas');
 	const picture = async () => (await canvas.screenshot()).toString('base64');
 	await expect(lid).toHaveAttribute('aria-pressed', 'true');
@@ -93,6 +98,7 @@ test('shows the box in 3D, open, closed, and hidden', async ({ page }) => {
 	await lid.click();
 	const closed = await picture();
 	expect(closed).not.toBe(open);
+	await page.getByRole('button', { name: 'See through' }).click();
 	await page.locator('.viewer-controls').getByLabel('Box').selectOption('0');
 	expect(await picture()).not.toBe(closed);
 });

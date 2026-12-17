@@ -10,7 +10,6 @@ import {
 } from '$lib/features/packaging/actions.js';
 import { importSvgOpenings } from '$lib/features/packaging/import.js';
 import { buildAssembly } from '$lib/features/packaging/assembly.js';
-import { createPocket } from '$lib/features/packaging/defaults.js';
 import { INTERIOR_HOLE } from '$lib/features/packaging/paths.js';
 import { allGeometry } from '$lib/features/packaging/model.js';
 import { normalizePackaging } from '$lib/features/packaging/normalize.js';
@@ -24,11 +23,17 @@ import {
 } from '$lib/features/packaging/regions.js';
 import { validate } from '$lib/features/packaging/validation.js';
 import { packagingData } from '$lib/features/packaging/view.js';
-import { createDefaultDesign } from '$lib/features/document.js';
-import { partOpeningsDesign, patchDesign, supportDesign, view } from '../../support/designs.js';
+import {
+	baseDesign,
+	createPocket,
+	partOpeningsDesign,
+	patchDesign,
+	supportDesign,
+	view
+} from '../../support/designs.js';
 import { messages } from '../../support/diagnostics.js';
 
-/** Openings cut into any stock region: the deck blank or a support's net. */
+/** Openings cut into any stock region: the insert blank or a support's net. */
 
 const riserRef = { kind: 'support', supportId: 'riser-1' } as const;
 const trayRef = { kind: 'support', supportId: 'tray-1' } as const;
@@ -50,10 +55,10 @@ describe('convex outlines', () => {
 });
 
 describe('stock regions', () => {
-	it('lists the deck and every support, each on its own sheet', () => {
+	it('lists the panel and every support, each on its own sheet', () => {
 		const regions = stockRegions(view(supportDesign()));
 		expect(regions.map((region) => [region.name, region.sheetId])).toEqual([
-			['Top deck', 'deck'],
+			['the top panel', 'deck'],
 			['Tablet tray', 'parts'],
 			['Riser 1', 'parts']
 		]);
@@ -74,7 +79,7 @@ describe('stock regions', () => {
 		expect(regionAt(design, 'parts', point(340, 90))?.name).toBe('Riser 1');
 		expect(regionAt(design, 'parts', point(100, 90))?.name).toBe('Tablet tray');
 		expect(regionAt(design, 'parts', point(560, 560))).toBeNull();
-		expect(regionAt(design, 'deck', point(300, 300))?.name).toBe('Top deck');
+		expect(regionAt(design, 'deck', point(300, 300))?.name).toBe('the top panel');
 	});
 
 	it('folds a wall face into place in the riser frame', () => {
@@ -92,15 +97,15 @@ describe('openings in a part', () => {
 	const hosted = (design = partOpeningsDesign()) =>
 		packagingData(design).pockets.filter((pocket) => pocket.host.kind === 'support');
 
-	it('is cut on its part’s sheet as an interior hole, and not on the deck sheet', () => {
+	it('is cut on its part’s sheet as an interior hole, and not on the insert sheet', () => {
 		const design = partOpeningsDesign();
 		const parts = allGeometry(design, 'parts').paths;
-		const deck = allGeometry(design, 'deck').paths;
+		const panel = allGeometry(design, 'deck').paths;
 		const owned = (id: string) => (path: { owner?: { id: string } }) => path.owner?.id === id;
 		expect(parts.filter(owned('tray-hole')).map((path) => path.cam)).toEqual([INTERIOR_HOLE]);
 		expect(parts.some(owned('riser-opening'))).toBe(true);
-		expect(deck.some(owned('riser-opening'))).toBe(false);
-		expect(deck.some(owned('tray-hole'))).toBe(false);
+		expect(panel.some(owned('riser-opening'))).toBe(false);
+		expect(panel.some(owned('tray-hole'))).toBe(false);
 	});
 
 	it('moves with its part on the sheet', () => {
@@ -123,8 +128,8 @@ describe('openings in a part', () => {
 	it('is dropped on load when the part it names is not in the file', () => {
 		const design = partOpeningsDesign();
 		const raw = { ...packagingData(design), supports: [] };
-		const read = packagingData(normalizePackaging(raw, createDefaultDesign()));
-		expect(read.pockets.map((pocket) => pocket.host.kind)).toEqual(['deck']);
+		const read = packagingData(normalizePackaging(raw, baseDesign()));
+		expect(read.pockets.map((pocket) => pocket.host.kind)).toEqual(['panel']);
 	});
 
 	it('is reported when it runs off its part', () => {
@@ -166,13 +171,13 @@ describe('openings in a part', () => {
 		expect(cut('tray-1').map((part) => part.panel)).toEqual(['bottom']);
 		const flaps = group('riser-1').parts.filter((part) => part.panel?.startsWith('panel/'));
 		expect(flaps.filter((part) => !part.panel?.endsWith('/flange'))).toHaveLength(4);
-		const plain = buildAssembly(supportDesign()).groups.filter((g) => g.id !== 'deck');
+		const plain = buildAssembly(supportDesign()).groups.filter((g) => g.id !== 'panel');
 		for (const part of plain.flatMap((g) => g.parts)) {
 			expect(part.form !== 'sheet' || part.holes.length === 0).toBe(true);
 		}
 	});
 
-	it('reports an opening whose part is gone rather than cutting it into the deck', () => {
+	it('reports an opening whose part is gone rather than cutting it into the panel', () => {
 		const design = patchDesign(supportDesign(), {
 			pockets: [createPocket({ id: 'lost', name: 'Lost', host: trayRef, x: 0, y: 0, w: 1, h: 1 })],
 			supports: []
@@ -250,7 +255,7 @@ describe('cuts straight out of the stock', () => {
 		const imported = packagingData(design).pockets.at(-1)!;
 		expect(imported.host).toEqual({ kind: 'stock', sheetId: 'parts' });
 		expect(imported.x + imported.w / 2).toBeCloseTo(304.8, 3);
-		expect(notice).toContain('centred on the Parts 1 sheet');
+		expect(notice).toContain('centred on Parts 1');
 		expect(allGeometry(design, 'parts').paths.some((p) => p.owner?.id === imported.id)).toBe(true);
 	});
 
@@ -261,7 +266,7 @@ describe('cuts straight out of the stock', () => {
 			kind: 'stock',
 			sheetId: 'parts'
 		});
-		const orphan = packagingData(normalizePackaging(packagingData(design), createDefaultDesign()));
+		const orphan = packagingData(normalizePackaging(packagingData(design), baseDesign()));
 		expect(orphan.pockets.some((p) => p.id === 'tray-hole')).toBe(false);
 	});
 });

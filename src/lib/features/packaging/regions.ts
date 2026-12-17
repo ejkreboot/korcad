@@ -14,24 +14,24 @@ import { clipToConvex, outlineBounds, pointInConvex } from '$lib/core/geometry/c
 import { assemblyFoldSign } from './folds.js';
 import { sameRegion } from './hosts.js';
 import { partPanels } from './parts.js';
-import { raisedDeckHeight, supportBuildDirection, supportMountPlane } from './levels.js';
-import { deckNet } from './perimeter.js';
+import { raisedPanelHeight, supportBuildDirection, supportMountPlane } from './levels.js';
+import { panelNet } from './perimeter.js';
 import { supportNet, trayMetrics } from './supports.js';
 import { templateFor } from './templates.js';
 import type { Pocket, RegionRef, Support, TemplatePart } from './types.js';
-import type { PackagingView } from './view.js';
+import { regionInsertId, viewOfInsert, type PackagingView } from './view.js';
 
 /**
  * Stock regions: the pieces of board a packaging design is cut into.
  *
- * The deck blank and every support net are, to the knife, the same thing — a
+ * An insert's blank and every support net are, to the knife, the same thing — a
  * flat region cut free from a sheet, creased into faces. The builders that draw
  * each part's cuts say what faces they leave; openings, containment,
  * hit-testing, and the 3D model are then written against a region rather than
- * against the deck or a particular kind of support.
+ * against a panel or a particular kind of support.
  *
  * A face is convex and in sheet coordinates, as cut. `placed` lists the same
- * vertices folded: deck-local for the deck, support-local for a support. The
+ * vertices folded: panel-local for the panel, support-local for a support. The
  * folded part is made from the net drawn without fold allowance, because a
  * panel cut short by the allowance is drawn out to its drawn size by the bend.
  */
@@ -39,7 +39,7 @@ import type { PackagingView } from './view.js';
 export type { RegionRef };
 export { pocketSheetId, sameRegion } from './hosts.js';
 
-export const DECK_REGION: RegionRef = { kind: 'deck' };
+export const panelRegion = (sheetId: string): RegionRef => ({ kind: 'panel', sheetId });
 
 export type RegionFace = {
 	/** Stable within its region: `panel`, `bottom`, `wall-left`, `flange-top`, `tab-3`. */
@@ -126,12 +126,12 @@ function riserPanelZ(support: Support, settings: RegionSettings): number {
 const asDrawn = (view: RegionSettings): RegionSettings => ({ ...view, foldCompensation: 'none' });
 
 /** How a fold's owner is named where its direction is kept. */
-export const regionOwner = (view: RegionSettings, ref: RegionRef): string =>
+export const regionOwner = (ref: RegionRef): string =>
 	ref.kind === 'support'
 		? `riser:${ref.supportId}`
 		: ref.kind === 'part'
 			? `part:${ref.partId}`
-			: `sheet:${view.deckSheetId}`;
+			: `sheet:${ref.sheetId}`;
 
 /**
  * How far each of an owner's hinges is turned: its bend, up or down as the
@@ -148,6 +148,12 @@ export const foldAngle =
 		return sign * bend * progress;
 	};
 
+/** The design seen from the insert a region is part of, which sets how high it stands. */
+const ownView = (view: RegionSettings, ref: RegionRef): RegionSettings => {
+	const insertId = regionInsertId(view, ref);
+	return insertId ? viewOfInsert(view, insertId) : view;
+};
+
 /** A region's panels as drawn, and where folding carries each of them. */
 export type FoldedRegion = {
 	readonly panels: readonly NetPanel[];
@@ -163,8 +169,8 @@ function regionPanels(view: RegionSettings, ref: RegionRef): readonly NetPanel[]
 		const part = view.parts.find((item) => item.id === ref.partId);
 		return part ? partPanels(view, part) : [];
 	}
-	const { panels } = deckNet(view);
-	// A routed deck is cut flat, whatever edge it would have been folded to.
+	const { panels } = panelNet(view);
+	// A routed panel is cut flat, whatever edge it would have been folded to.
 	return view.fabricationMode === 'knife' ? panels : panels.filter((panel) => !panel.hinge);
 }
 
@@ -186,7 +192,7 @@ function regionRoot(view: RegionSettings, ref: RegionRef): Transform {
 		if (stands === 'front') return compose(home, turnAbout(origin, length, depth, Math.PI / 2));
 		return home;
 	}
-	if (!support) return translation(-view.deckX, -view.deckY, raisedDeckHeight(view));
+	if (!support) return translation(-view.panelX, -view.panelY, raisedPanelHeight(view));
 	if (support.kind === 'tray') {
 		const { bottom, bottomZ } = trayAssemblyProfile(support, view);
 		return translation(bottom.left - support.flatX, bottom.bottom - support.flatY, bottomZ);
@@ -195,9 +201,10 @@ function regionRoot(view: RegionSettings, ref: RegionRef): Transform {
 }
 
 /** A region folded `progress` of the way, from 0, flat, to 1, made. */
-export function foldedRegion(view: RegionSettings, ref: RegionRef, progress = 1): FoldedRegion {
+export function foldedRegion(design: RegionSettings, ref: RegionRef, progress = 1): FoldedRegion {
+	const view = ownView(design, ref);
 	const panels = regionPanels(asDrawn(view), ref);
-	const angle = foldAngle(view, regionOwner(view, ref), progress);
+	const angle = foldAngle(view, regionOwner(ref), progress);
 	return { panels, transforms: foldNet(panels, regionRoot(view, ref), angle) };
 }
 
@@ -208,7 +215,7 @@ export function regionFaces(
 	{ panels, transforms }: FoldedRegion = foldedRegion(view, ref)
 ): RegionFace[] {
 	const drawn = new Map(panels.map((panel) => [panel.id, panel]));
-	return regionPanels(view, ref).flatMap((panel) => {
+	return regionPanels(ownView(view, ref), ref).flatMap((panel) => {
 		const outline = drawn.get(panel.id)?.outline;
 		const transform = transforms.get(panel.id);
 		return outline && transform
@@ -217,13 +224,14 @@ export function regionFaces(
 	});
 }
 
-function deckRegion(view: RegionSettings): StockRegion {
+function insertRegion(sheetId: string, view: RegionSettings): StockRegion {
+	const ref = panelRegion(sheetId);
 	return {
-		ref: DECK_REGION,
-		name: 'Top deck',
-		sheetId: view.deckSheetId,
+		ref,
+		name: 'the top panel',
+		sheetId,
 		mainFaceId: 'panel',
-		faces: regionFaces(view, DECK_REGION)
+		faces: regionFaces(view, ref)
 	};
 }
 
@@ -250,13 +258,13 @@ function templateRegion(part: TemplatePart, view: RegionSettings): StockRegion |
 
 // ---- queries ---------------------------------------------------------------
 
-/** Every region of the design: the deck, then each support that is folded from a net. */
+/** Every region of the design: each insert's panel, then each support that is folded from a net. */
 export function stockRegions(view: RegionSettings): StockRegion[] {
-	const deck = deckRegion(view);
+	const panels = view.inserts.map((insert) => insertRegion(insert.sheetId, view));
 	// Supports are folded parts; a routed design has none to cut openings into.
-	if (view.fabricationMode !== 'knife') return [deck];
+	if (view.fabricationMode !== 'knife') return panels;
 	return [
-		deck,
+		...panels,
 		...view.supports.map((support) => supportRegion(support, view)),
 		...view.parts.flatMap((part) => templateRegion(part, view) ?? [])
 	];
@@ -277,7 +285,11 @@ function sheetRegion(view: RegionSettings, sheetId: string): StockRegion | null 
 }
 
 export function regionOf(view: RegionSettings, ref: RegionRef): StockRegion | null {
-	if (ref.kind === 'deck') return deckRegion(view);
+	if (ref.kind === 'panel') {
+		return view.inserts.some((insert) => insert.sheetId === ref.sheetId)
+			? insertRegion(ref.sheetId, view)
+			: null;
+	}
 	if (ref.kind === 'stock') return sheetRegion(view, ref.sheetId);
 	if (ref.kind === 'part') {
 		const part = view.parts.find((item) => item.id === ref.partId);
@@ -287,7 +299,7 @@ export function regionOf(view: RegionSettings, ref: RegionRef): StockRegion | nu
 	return support && view.fabricationMode === 'knife' ? supportRegion(support, view) : null;
 }
 
-/** The region of a sheet whose net covers `p`; supports win over the deck they sit on. */
+/** The region of a sheet whose net covers `p`; supports win over the panel they sit on. */
 export function regionAt(view: RegionSettings, sheetId: string, p: Point): StockRegion | null {
 	const candidates = stockRegions(view)
 		.filter((region) => region.sheetId === sheetId)
@@ -299,7 +311,7 @@ export function regionAt(view: RegionSettings, sheetId: string, p: Point): Stock
 
 /**
  * What outlines drawn on a sheet are cut into: the part whose net they all lie
- * on — a support before the deck it may sit over — or else the sheet's stock.
+ * on — a support before the panel it may sit over — or else the sheet's stock.
  */
 export function hostFor(
 	view: RegionSettings,

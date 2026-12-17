@@ -3,7 +3,7 @@ import { generateGcode } from '$lib/core/cam/gcode.js';
 import { sheetView } from '$lib/core/design/machine.js';
 import { serializeDesign } from '$lib/core/export/design-file.js';
 import { outlineBounds } from '$lib/core/geometry/contour.js';
-import { createDefaultDesign, parseDesign } from '$lib/features/document.js';
+import { parseDesign } from '$lib/features/document.js';
 import { cutoutPoints } from '$lib/features/packaging/geometry.js';
 import {
 	movePocketGroup,
@@ -16,7 +16,7 @@ import {
 import { importSvgOpenings } from '$lib/features/packaging/import.js';
 import { packagingView } from '$lib/features/packaging/view.js';
 import { PACKAGING_WORKSPACE, validateDocument } from '$lib/features/workspaces.js';
-import { flatPartsDesign, foldedDesign } from '../../support/designs.js';
+import { baseDesign, flatPartsDesign, foldedDesign } from '../../support/designs.js';
 import { messages } from '../../support/diagnostics.js';
 
 const svg = (body: string) =>
@@ -28,10 +28,10 @@ const PRODUCT = svg(`
 	<circle cx="60" cy="40" r="6"/>
 `);
 
-describe('importing an SVG as deck openings', () => {
-	it('makes one opening of the outer outline, centred on the deck, and skips what is inside it', () => {
-		const result = importSvgOpenings(createDefaultDesign(), 'deck', PRODUCT, 'voisee-hub.svg');
-		const { pockets, deckX, deckY, deckW, deckH } = packagingView(result.design);
+describe('importing an SVG as panel openings', () => {
+	it('makes one opening of the outer outline, centred on the panel, and skips what is inside it', () => {
+		const result = importSvgOpenings(baseDesign(), 'deck', PRODUCT, 'voisee-hub.svg');
+		const { pockets, panelX, panelY, panelW, panelH } = packagingView(result.design);
 		expect(pockets).toHaveLength(1);
 		const pocket = pockets[0]!;
 		expect(pocket).toMatchObject({
@@ -41,11 +41,11 @@ describe('importing an SVG as deck openings', () => {
 			w: 120,
 			h: 80
 		});
-		expect(pocket.x + pocket.w / 2).toBeCloseTo(deckX + deckW / 2, 2);
-		expect(pocket.y + pocket.h / 2).toBeCloseTo(deckY + deckH / 2, 2);
+		expect(pocket.x + pocket.w / 2).toBeCloseTo(panelX + panelW / 2, 2);
+		expect(pocket.y + pocket.h / 2).toBeCloseTo(panelY + panelH / 2, 2);
 		expect(result.selection).toEqual({ kind: 'pocket', id: pocket.id });
 		expect(result.notice).toBe(
-			'Imported 1 opening from voisee-hub.svg (120 × 80 mm), centred on the deck. Skipped 1 inner outline (they fall out with the opening).'
+			'Imported 1 opening from voisee-hub.svg (120 × 80 mm), centred on the panel. Skipped 1 inner outline (they fall out with the opening).'
 		);
 		expect(validateDocument(result.design)).toEqual([]);
 
@@ -63,12 +63,7 @@ describe('importing an SVG as deck openings', () => {
 	});
 
 	it('rotates a single imported opening about its centre', () => {
-		const { design, selection } = importSvgOpenings(
-			createDefaultDesign(),
-			'deck',
-			PRODUCT,
-			'hub.svg'
-		);
+		const { design, selection } = importSvgOpenings(baseDesign(), 'deck', PRODUCT, 'hub.svg');
 		const before = packagingView(design).pockets[0]!;
 		const turned = packagingView(rotatePocket(design, selection!.id, 90)).pockets[0]!;
 		expect(turned).toMatchObject({ shape: 'profile', w: 80, h: 120 });
@@ -78,12 +73,7 @@ describe('importing an SVG as deck openings', () => {
 	});
 
 	it('offers rotation to imported openings only, through the workspace registry', () => {
-		const { design, selection } = importSvgOpenings(
-			createDefaultDesign(),
-			'deck',
-			PRODUCT,
-			'hub.svg'
-		);
+		const { design, selection } = importSvgOpenings(baseDesign(), 'deck', PRODUCT, 'hub.svg');
 		expect(PACKAGING_WORKSPACE.canRotate(design, selection!)).toBe(true);
 		const drawn = packagingView(foldedDesign()).pockets[0]!;
 		expect(PACKAGING_WORKSPACE.canRotate(foldedDesign(), { kind: 'pocket', id: drawn.id })).toBe(
@@ -98,8 +88,8 @@ describe('importing an SVG as deck openings', () => {
 		expect(turned.w).toBeGreaterThan(120);
 	});
 
-	it('cuts the opening as an interior cut in the deck program', () => {
-		const { design } = importSvgOpenings(createDefaultDesign(), 'deck', PRODUCT, 'hub.svg');
+	it('cuts the opening as an interior cut in the panel program', () => {
+		const { design } = importSvgOpenings(baseDesign(), 'deck', PRODUCT, 'hub.svg');
 		const paths = PACKAGING_WORKSPACE.geometry(design, 'deck').paths.filter(
 			(path) => path.owner?.name === 'hub'
 		);
@@ -116,7 +106,7 @@ describe('importing an SVG as deck openings', () => {
 
 	it('groups several outer outlines, named after the file', () => {
 		const result = importSvgOpenings(
-			createDefaultDesign(),
+			baseDesign(),
 			'deck',
 			svg('<rect width="40" height="40"/><circle cx="100" cy="20" r="20"/>'),
 			'kit.svg'
@@ -127,7 +117,7 @@ describe('importing an SVG as deck openings', () => {
 		expect(pockets.every((pocket) => pocket.groupId === pocketGroups[0]!.id)).toBe(true);
 		expect(result.selection).toEqual({ kind: 'pocket-group', id: pocketGroups[0]!.id });
 		expect(result.notice).toBe(
-			'Imported 2 openings from kit.svg (120 × 40 mm) as the group kit, centred on the deck.'
+			'Imported 2 openings from kit.svg (120 × 40 mm) as the group kit, centred on the panel.'
 		);
 		expect(validateDocument(result.design)).toEqual([]);
 		// One label for the whole drawing, not one per opening.
@@ -138,7 +128,7 @@ describe('importing an SVG as deck openings', () => {
 
 	it('moves, scales, and deletes a group of openings as one', () => {
 		const { design, selection } = importSvgOpenings(
-			createDefaultDesign(),
+			baseDesign(),
 			'deck',
 			svg('<rect width="40" height="40"/><circle cx="100" cy="20" r="20"/>'),
 			'kit.svg'
@@ -170,7 +160,7 @@ describe('importing an SVG as deck openings', () => {
 
 	it('rotates a group of openings about its centre, and turns back to where it began', () => {
 		const { design, selection } = importSvgOpenings(
-			createDefaultDesign(),
+			baseDesign(),
 			'deck',
 			svg('<rect width="40" height="40"/><circle cx="100" cy="20" r="20"/>'),
 			'kit.svg'
@@ -201,7 +191,7 @@ describe('importing an SVG as deck openings', () => {
 		const kerned = svg(
 			'<polygon points="0,100 40,0 50,100"/><polygon points="45,0 100,0 55,100"/>'
 		);
-		const pair = importSvgOpenings(createDefaultDesign(), 'deck', kerned, 'av.svg').design;
+		const pair = importSvgOpenings(baseDesign(), 'deck', kerned, 'av.svg').design;
 		expect(
 			messages(validateDocument(pair)).filter((message) => message.includes('overlaps'))
 		).toEqual([]);
@@ -209,13 +199,13 @@ describe('importing an SVG as deck openings', () => {
 		const crossing = svg(
 			'<rect width="60" height="60"/><rect x="40" y="40" width="60" height="60"/>'
 		);
-		const crossed = importSvgOpenings(createDefaultDesign(), 'deck', crossing, 'x.svg').design;
+		const crossed = importSvgOpenings(baseDesign(), 'deck', crossing, 'x.svg').design;
 		expect(messages(validateDocument(crossed))).toContain('x 1 overlaps x 2');
 	});
 
 	it('reads groups back, dropping one with no openings and a dangling reference', () => {
 		const { design } = importSvgOpenings(
-			createDefaultDesign(),
+			baseDesign(),
 			'deck',
 			svg('<rect width="40" height="40"/><circle cx="100" cy="20" r="20"/>'),
 			'kit.svg'
@@ -238,12 +228,12 @@ describe('importing an SVG as deck openings', () => {
 
 	it('refuses a drawing with nothing closed', () => {
 		expect(() =>
-			importSvgOpenings(createDefaultDesign(), 'deck', svg('<line x2="10" y2="10"/>'), 'l.svg')
+			importSvgOpenings(baseDesign(), 'deck', svg('<line x2="10" y2="10"/>'), 'l.svg')
 		).toThrow('No closed outlines to cut in l.svg: openings need closed outlines.');
 	});
 
 	it('round-trips an imported opening through a design file', () => {
-		const { design } = importSvgOpenings(createDefaultDesign(), 'deck', PRODUCT, 'hub.svg');
+		const { design } = importSvgOpenings(baseDesign(), 'deck', PRODUCT, 'hub.svg');
 		expect(parseDesign(serializeDesign(design))).toEqual(design);
 	});
 });

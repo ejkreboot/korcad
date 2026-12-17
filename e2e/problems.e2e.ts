@@ -108,7 +108,7 @@ test('names the project, and its files after it', async ({ page }) => {
 
 	const program = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'G-code' }).click();
-	expect((await program).suggestedFilename()).toBe('mug-box-deck.nc');
+	expect((await program).suggestedFilename()).toBe('mug-box-sheet-1.nc');
 
 	const design = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'File', exact: true }).click();
@@ -133,13 +133,13 @@ test('says so when the browser cannot keep the draft, and stops once it can', as
 		};
 	}, DRAFT_KEY);
 
-	await page.getByLabel(/Deck width/).fill('17');
+	await page.getByLabel(/Panel width/).fill('17');
 	await expect(page.getByRole('alert')).toContainText("can't keep a draft");
 	const saved = page.waitForEvent('download');
 	await page.getByRole('alert').getByRole('button', { name: 'Save design file' }).click();
 	await saved;
 
 	await page.evaluate(() => Object.assign(window, { storageFreed: true }));
-	await page.getByLabel(/Deck width/).fill('16');
+	await page.getByLabel(/Panel width/).fill('16');
 	await expect(page.getByRole('alert')).toHaveCount(0);
 });

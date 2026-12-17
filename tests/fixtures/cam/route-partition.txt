@@ -3,10 +3,10 @@
   01 stage=0 sources=1 roles=perimeter-flange-fold
   02 stage=0 sources=1 roles=perimeter-flange-fold
   03 stage=0 sources=1 roles=perimeter-flange-fold
-  04 stage=0 sources=1 roles=perimeter-deck-fold
-  05 stage=0 sources=1 roles=perimeter-deck-fold
-  06 stage=0 sources=1 roles=perimeter-deck-fold
-  07 stage=0 sources=1 roles=perimeter-deck-fold
+  04 stage=0 sources=1 roles=perimeter-fold
+  05 stage=0 sources=1 roles=perimeter-fold
+  06 stage=0 sources=1 roles=perimeter-fold
+  07 stage=0 sources=1 roles=perimeter-fold
   08 stage=0 sources=1 roles=top-fold
   09 stage=0 sources=1 roles=top-fold
   10 stage=0 sources=1 roles=top-fold
@@ -71,10 +71,10 @@
   01 stage=0 sources=1 roles=perimeter-flange-fold
   02 stage=0 sources=1 roles=perimeter-flange-fold
   03 stage=0 sources=1 roles=perimeter-flange-fold
-  04 stage=0 sources=1 roles=perimeter-deck-fold
-  05 stage=0 sources=1 roles=perimeter-deck-fold
-  06 stage=0 sources=1 roles=perimeter-deck-fold
-  07 stage=0 sources=1 roles=perimeter-deck-fold
+  04 stage=0 sources=1 roles=perimeter-fold
+  05 stage=0 sources=1 roles=perimeter-fold
+  06 stage=0 sources=1 roles=perimeter-fold
+  07 stage=0 sources=1 roles=perimeter-fold
   08 stage=0 sources=1 roles=top-fold
   09 stage=0 sources=1 roles=top-fold
   10 stage=0 sources=1 roles=top-fold
@@ -125,17 +125,17 @@
 
 # router-openings / sheet deck / cut (topology-aware)
   00 stage=1 sources=1 roles=router-opening
-  01 stage=4 sources=1 roles=router-deck-perimeter
+  01 stage=4 sources=1 roles=router-perimeter
 
 # part-openings / sheet deck / cut (topology-aware)
   00 stage=0 sources=1 roles=perimeter-flange-fold
   01 stage=0 sources=1 roles=perimeter-flange-fold
   02 stage=0 sources=1 roles=perimeter-flange-fold
   03 stage=0 sources=1 roles=perimeter-flange-fold
-  04 stage=0 sources=1 roles=perimeter-deck-fold
-  05 stage=0 sources=1 roles=perimeter-deck-fold
-  06 stage=0 sources=1 roles=perimeter-deck-fold
-  07 stage=0 sources=1 roles=perimeter-deck-fold
+  04 stage=0 sources=1 roles=perimeter-fold
+  05 stage=0 sources=1 roles=perimeter-fold
+  06 stage=0 sources=1 roles=perimeter-fold
+  07 stage=0 sources=1 roles=perimeter-fold
   08 stage=0 sources=1 roles=top-fold
   09 stage=0 sources=1 roles=top-fold
   10 stage=0 sources=1 roles=top-fold
@@ -199,10 +199,10 @@
   01 stage=0 sources=1 roles=perimeter-flange-fold
   02 stage=0 sources=1 roles=perimeter-flange-fold
   03 stage=0 sources=1 roles=perimeter-flange-fold
-  04 stage=0 sources=1 roles=perimeter-deck-fold
-  05 stage=0 sources=1 roles=perimeter-deck-fold
-  06 stage=0 sources=1 roles=perimeter-deck-fold
-  07 stage=0 sources=1 roles=perimeter-deck-fold
+  04 stage=0 sources=1 roles=perimeter-fold
+  05 stage=0 sources=1 roles=perimeter-fold
+  06 stage=0 sources=1 roles=perimeter-fold
+  07 stage=0 sources=1 roles=perimeter-fold
   08 stage=0 sources=1 roles=template-fold-end-left-tab-right
   09 stage=0 sources=1 roles=template-fold-back
   10 stage=0 sources=1 roles=template-fold-end-right

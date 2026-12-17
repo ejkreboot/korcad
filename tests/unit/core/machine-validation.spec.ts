@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { addProfile } from '$lib/core/design/profiles.js';
 import { validateMachineSettings } from '$lib/core/design/validation.js';
 import type { DesignState, MachineSettings } from '$lib/core/design/types.js';
-import { createDefaultDesign } from '$lib/features/document.js';
 import { validateDocument } from '$lib/features/workspaces.js';
-import { flatPartsDesign } from '../../support/designs.js';
+import { baseDesign, flatPartsDesign } from '../../support/designs.js';
 import { messages } from '../../support/diagnostics.js';
 
 /** The Flat Parts sheet of `flatPartsDesign`, moved onto a profile of its own with `settings`. */
@@ -22,7 +21,7 @@ function partsOnOwnProfile(settings: Partial<MachineSettings>): DesignState {
 
 describe('machine settings validation', () => {
 	it('accepts the default profile', () => {
-		expect(validateMachineSettings(createDefaultDesign())).toEqual([]);
+		expect(validateMachineSettings(baseDesign())).toEqual([]);
 		expect(validateDocument(partsOnOwnProfile({}))).toEqual([]);
 	});
 

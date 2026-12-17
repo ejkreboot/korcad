@@ -113,40 +113,48 @@
 				/>
 			</label>
 			<label class="field">
-				X from left ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(group.box.x)}
-					onchange={(e) => moveGroupTo('x', e.currentTarget.value)}
-				/>
+				X from left
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(group.box.x)}
+						onchange={(e) => moveGroupTo('x', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Y from bottom ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(group.box.y)}
-					onchange={(e) => moveGroupTo('y', e.currentTarget.value)}
-				/>
+				Y from bottom
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(group.box.y)}
+						onchange={(e) => moveGroupTo('y', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Width ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(group.box.w)}
-					onchange={(e) => scaleGroupTo('w', e.currentTarget.value)}
-				/>
+				Width
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(group.box.w)}
+						onchange={(e) => scaleGroupTo('w', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Height ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(group.box.h)}
-					onchange={(e) => scaleGroupTo('h', e.currentTarget.value)}
-				/>
+				Height
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(group.box.h)}
+						onchange={(e) => scaleGroupTo('h', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
 				Holding tabs
@@ -198,42 +206,50 @@
 				</label>
 			{/if}
 			<label class="field">
-				X from left ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(entity.x)}
-					oninput={(e) => setLength('x', e.currentTarget.value)}
-				/>
+				X from left
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(entity.x)}
+						oninput={(e) => setLength('x', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Y from bottom ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(entity.y)}
-					oninput={(e) => setLength('y', e.currentTarget.value)}
-				/>
+				Y from bottom
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(entity.y)}
+						oninput={(e) => setLength('y', e.currentTarget.value)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Width ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(entity.w)}
-					oninput={(e) => setSize('w', e.currentTarget.value, false)}
-					onchange={(e) => setSize('w', e.currentTarget.value, true)}
-				/>
+				Width
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(entity.w)}
+						oninput={(e) => setSize('w', e.currentTarget.value, false)}
+						onchange={(e) => setSize('w', e.currentTarget.value, true)}
+					/></span
+				>
 			</label>
 			<label class="field">
-				Height ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(entity.h)}
-					oninput={(e) => setSize('h', e.currentTarget.value, false)}
-					onchange={(e) => setSize('h', e.currentTarget.value, true)}
-				/>
+				Height
+				<span class="measure" data-unit={unitLabel}
+					><input
+						type="number"
+						step="0.001"
+						value={mm(entity.h)}
+						oninput={(e) => setSize('h', e.currentTarget.value, false)}
+						onchange={(e) => setSize('h', e.currentTarget.value, true)}
+					/></span
+				>
 			</label>
 			<label class="check proportional" class:on={proportional}>
 				<input type="checkbox" bind:checked={proportional} />
@@ -241,13 +257,15 @@
 			</label>
 			{#if entity.shape === 'rounded'}
 				<label class="field">
-					Corner radius ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(entity.cornerRadius)}
-						oninput={(e) => setLength('cornerRadius', e.currentTarget.value)}
-					/>
+					Corner radius
+					<span class="measure" data-unit={unitLabel}
+						><input
+							type="number"
+							step="0.001"
+							value={mm(entity.cornerRadius)}
+							oninput={(e) => setLength('cornerRadius', e.currentTarget.value)}
+						/></span
+					>
 				</label>
 			{/if}
 			{#if entity.shape === 'polygon'}
@@ -310,7 +328,5 @@
 <style>
 	.proportional {
 		grid-column: 1 / -1;
-		justify-content: flex-start;
-		text-transform: none;
 	}
 </style>

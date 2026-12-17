@@ -65,8 +65,8 @@ test('keeps the map across a reload, and leaves programs alone while it is off',
 	// The edges of the grid say where its columns (X) and rows (Y) stand, and follow the inset.
 	const grid = page.getByRole('group', { name: 'Table heights' });
 	await expect(grid.locator('.surface-axis.column')).toHaveText(['0.5', '12', '23.5']);
-	await page.getByLabel('Inset from edges (in)').fill('1');
-	await page.getByLabel('Inset from edges (in)').press('Enter');
+	await page.getByLabel('Inset from edges').fill('1');
+	await page.getByLabel('Inset from edges').press('Enter');
 	await expect(grid.locator('.surface-axis.row')).toHaveText(['23', '12', '1']);
 	await expect.poll(async () => (await storedMap(page))?.inset).toBeCloseTo(25.4, 6);
 	await expect(page.getByLabel('Z at X1 Y1', { exact: true })).toBeVisible();

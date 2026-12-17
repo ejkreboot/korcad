@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { gotoEditor, readDraft, readPackagingDraft } from './helpers.js';
 
 /**
- * SVG import from a drawing tool's menu. On the packaging deck a drawn product
+ * SVG import from a drawing tool's menu. On the packaging panel a drawn product
  * outline becomes an opening of its own shape; the Flat Parts case lives with
  * the rest of that workspace's tests.
  */
@@ -12,7 +12,7 @@ const PRODUCT = `<svg xmlns="http://www.w3.org/2000/svg" width="120mm" height="8
 	<circle cx="60" cy="40" r="6"/>
 </svg>`;
 
-test('the Cutout menu imports an SVG outline as a deck opening', async ({ page }) => {
+test('the Cutout menu imports an SVG outline as a panel opening', async ({ page }) => {
 	await gotoEditor(page);
 	await expect(page.getByRole('button', { name: 'Import SVG' })).toHaveCount(0);
 
@@ -26,7 +26,7 @@ test('the Cutout menu imports an SVG outline as a deck opening', async ({ page }
 	await expect(page.getByRole('heading', { name: 'voisee-hub' })).toBeVisible();
 	await expect(page.locator('.badge')).toContainText('Imported profile');
 	await expect(page.locator('.status.ok')).toContainText(
-		'Imported 1 opening from voisee-hub.svg (120 × 80 mm), centred on the deck.'
+		'Imported 1 opening from voisee-hub.svg (120 × 80 mm), centred on the panel.'
 	);
 
 	const data = (await readPackagingDraft(page))!;
@@ -38,7 +38,7 @@ test('the Cutout menu imports an SVG outline as a deck opening', async ({ page }
 test('an SVG imported onto a parts sheet is cut straight out of the stock', async ({ page }) => {
 	await gotoEditor(page);
 	await page.getByRole('button', { name: 'Add a sheet' }).click();
-	await page.getByRole('menuitem', { name: /Folded Packaging sheet/ }).click();
+	await page.getByRole('menuitem', { name: /^Parts/ }).click();
 
 	await page.getByRole('button', { name: 'Cutout' }).click();
 	const chooser = page.waitForEvent('filechooser');
@@ -47,8 +47,8 @@ test('an SVG imported onto a parts sheet is cut straight out of the stock', asyn
 		await chooser
 	).setFiles({ name: 'voisee-hub.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(PRODUCT) });
 
-	await expect(page.locator('.status.ok')).toContainText('centred on the Parts 1 sheet.');
-	await expect(page.getByText('Cut into the Parts 1 stock')).toBeVisible();
+	await expect(page.locator('.status.ok')).toContainText('centred on Sheet 2.');
+	await expect(page.getByText('Cut into the Sheet 2 stock')).toBeVisible();
 	const pockets = (await readPackagingDraft(page))!.pockets as { host: unknown }[];
 	expect(pockets[0]?.host).toMatchObject({ kind: 'stock' });
 	// It is drawn, and cut, on the sheet it was imported to.
@@ -77,7 +77,7 @@ async function pressTarget(page: Page, selector: string): Promise<void> {
 	await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.7);
 }
 
-test('a logo imported to the deck scales and rotates as one group', async ({ page }) => {
+test('a logo imported to the panel scales and rotates as one group', async ({ page }) => {
 	await gotoEditor(page);
 	// With nothing imported selected there is nothing to rotate.
 	await expect(page.getByRole('button', { name: 'Rotate left' })).toBeDisabled();
@@ -119,7 +119,7 @@ test('a logo imported to the deck scales and rotates as one group', async ({ pag
 test('a logo imported to Flat Parts moves and scales as one group', async ({ page }) => {
 	await gotoEditor(page);
 	await page.getByRole('button', { name: 'Add a sheet' }).click();
-	await page.getByRole('menuitem', { name: /Flat Parts sheet/ }).click();
+	await page.getByRole('menuitem', { name: /^Flat parts/ }).click();
 	await importLogo(page, 'Part');
 	await expect(page.getByRole('heading', { name: 'acme' })).toBeVisible();
 	await expect(page.locator('.badge')).toContainText('Imported group · 3 parts, 0 holes');

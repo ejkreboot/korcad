@@ -7,28 +7,32 @@ import { serializeDesign } from '$lib/core/export/design-file.js';
 import { designSvg } from '$lib/core/export/svg.js';
 import { packagingActions } from '$lib/features/packaging/actions.js';
 import { BOX_CATALOG, catalogBox, inchesToMm } from '$lib/features/packaging/box-catalog.js';
-import { createPocket } from '$lib/features/packaging/defaults.js';
 import { buildBoxedAssembly, enclosureParts } from '$lib/features/packaging/enclosure-assembly.js';
 import {
 	boxesThatFit,
-	ENCLOSURE_SELECTION,
+	enclosureSelection,
 	enclosureFit,
 	enclosureFromCatalog,
 	insertBounds,
 	packagingAnnotations,
-	sizeDeckToEnclosure,
+	sizePanelToEnclosure,
 	validateEnclosure
 } from '$lib/features/packaging/enclosure.js';
 import { packagingGcode } from '$lib/features/packaging/gcode.js';
 import { allGeometry } from '$lib/features/packaging/model.js';
 import { perimeterBounds } from '$lib/features/packaging/perimeter.js';
-import { packagingData } from '$lib/features/packaging/view.js';
 import type { Enclosure } from '$lib/features/packaging/types.js';
 import { parseDesign } from '$lib/features/document.js';
 import { createEditorState } from '$lib/editor/state.svelte.js';
 import { PACKAGING_WORKSPACE, validateDocument } from '$lib/features/workspaces.js';
 import { messages } from '../../support/diagnostics.js';
-import { makeDesign, view, type DesignPatch } from '../../support/designs.js';
+import {
+	createPocket,
+	makeDesign,
+	view,
+	type DesignPatch,
+	flatData
+} from '../../support/designs.js';
 
 const inches = (value: number) => value * MM_PER_IN;
 
@@ -44,9 +48,9 @@ const box = (overrides: Partial<Enclosure> = {}): Enclosure => ({
 	...overrides
 });
 
-/** A folded deck 280 × 180 mm on 40 mm walls, of 3 mm board. */
+/** A folded panel 280 × 180 mm on 40 mm walls, of 3 mm board. */
 const insert = (patch: DesignPatch = {}): DesignState =>
-	makeDesign({ deckW: 280, deckH: 180, perimeterWall: 40, material: 3, ...patch });
+	makeDesign({ panelW: 280, panelH: 180, perimeterWall: 40, material: 3, ...patch });
 
 describe('the box catalog', () => {
 	it('holds every row of both lists, each a real box named once', () => {
@@ -81,7 +85,7 @@ describe('the box catalog', () => {
 describe('how the insert fits', () => {
 	it('measures the folded insert, its walls’ board included', () => {
 		const { min, max } = insertBounds(insert());
-		// Walls are centred on the deck's edges, so they add half the board each side.
+		// Walls are centred on the panel's edges, so they add half the board each side.
 		expect(max.x - min.x).toBeCloseTo(283, 6);
 		expect(max.y - min.y).toBeCloseTo(183, 6);
 		expect(max.z).toBeCloseTo(43, 6);
@@ -100,7 +104,7 @@ describe('how the insert fits', () => {
 	it('turns with the box', () => {
 		const turned = insert({ enclosure: box({ lengthAxis: 'y' }) });
 		expect(enclosureFit(turned)!.state).toBe('blocked');
-		expect(messages(validateEnclosure(turned))).toEqual([
+		expect(messages(validateEnclosure(turned, 'deck'))).toEqual([
 			'Custom box: the insert is 3.268 in too wide for the box'
 		]);
 	});
@@ -114,16 +118,20 @@ describe('how the insert fits', () => {
 		expect(validateDocument(shallow)).toHaveLength(1);
 		const [found] = validateDocument(shallow);
 		expect(found?.message).toMatch(/^S-1: the insert is .* in too tall for the box$/);
-		expect(found?.target).toEqual({ at: 'sheet', sheetId: 'deck', parts: [ENCLOSURE_SELECTION] });
+		expect(found?.target).toEqual({
+			at: 'sheet',
+			sheetId: 'deck',
+			parts: [enclosureSelection('deck')]
+		});
 	});
 
 	it('refuses a box with no inside, and a negative clearance', () => {
-		expect(messages(validateEnclosure(insert({ enclosure: box({ width: 0 }) })))).toEqual([
+		expect(messages(validateEnclosure(insert({ enclosure: box({ width: 0 }) }), 'deck'))).toEqual([
 			'Custom box: inside dimensions must be positive'
 		]);
-		expect(messages(validateEnclosure(insert({ enclosure: box({ clearance: -1 }) })))).toEqual([
-			'Custom box: clearance must be zero or more'
-		]);
+		expect(
+			messages(validateEnclosure(insert({ enclosure: box({ clearance: -1 }) }), 'deck'))
+		).toEqual(['Custom box: clearance must be zero or more']);
 	});
 
 	it('suggests catalog boxes that fit, smallest first, whichever way round', () => {
@@ -131,20 +139,20 @@ describe('how the insert fits', () => {
 		expect(suggested.length).toBeGreaterThan(0);
 		const volumes = suggested.map((item) => item.length * item.width * item.height);
 		expect(volumes).toEqual([...volumes].sort((a, b) => a - b));
-		const upright = boxesThatFit(insertBounds(insert({ deckW: 180, deckH: 280 })), 3);
+		const upright = boxesThatFit(insertBounds(insert({ panelW: 180, panelH: 280 })), 3);
 		expect(upright).toEqual(suggested);
 		for (const item of suggested) {
 			const enclosure = enclosureFromCatalog(item, { x: 283, y: 183 }, 3);
 			expect(enclosureFit(insert({ enclosure }))!.state).toBe('clear');
 		}
-		expect(boxesThatFit(insertBounds(insert({ deckW: 9000 })), 3)).toEqual([]);
+		expect(boxesThatFit(insertBounds(insert({ panelW: 9000 })), 3)).toEqual([]);
 	});
 });
 
-describe('sizing the deck to the box', () => {
+describe('sizing the panel to the box', () => {
 	it('fills the box less the clearance, for every kind of perimeter', () => {
 		for (const perimeterType of ['folded', 'joist', 'plain'] as const) {
-			const sized = sizeDeckToEnclosure(insert({ perimeterType, enclosure: box() }));
+			const sized = sizePanelToEnclosure(insert({ perimeterType, enclosure: box() }));
 			const fit = enclosureFit(sized)!;
 			expect(fit.spare.x, perimeterType).toBeCloseTo(6, 2);
 			expect(fit.spare.y, perimeterType).toBeCloseTo(6, 2);
@@ -152,34 +160,34 @@ describe('sizing the deck to the box', () => {
 		}
 	});
 
-	it('keeps the blank on the sheet, and the openings where they were on the deck', () => {
+	it('keeps the blank on the sheet, and the openings where they were on the panel', () => {
 		const opening = createPocket({ id: 'a', name: 'A', x: 420, y: 420, w: 30, h: 30 });
 		const before = insert({
-			deckX: 400,
-			deckY: 400,
-			deckW: 100,
-			deckH: 100,
+			panelX: 400,
+			panelY: 400,
+			panelW: 100,
+			panelH: 100,
 			pockets: [opening],
 			enclosure: box()
 		});
-		const after = sizeDeckToEnclosure(before);
+		const after = sizePanelToEnclosure(before);
 		const blank = perimeterBounds(view(after));
 		expect(blank.right).toBeLessThanOrEqual(SHEET);
 		expect(blank.top).toBeLessThanOrEqual(SHEET);
 		expect(validateDocument(after)).toEqual([]);
-		const { deckX, deckY, pockets } = packagingData(after);
-		expect(deckX).toBeLessThan(400);
-		expect(pockets[0]!.x - deckX).toBeCloseTo(20, 6);
-		expect(pockets[0]!.y - deckY).toBeCloseTo(20, 6);
+		const { panelX, panelY, pockets } = flatData(after);
+		expect(panelX).toBeLessThan(400);
+		expect(pockets[0]!.x - panelX).toBeCloseTo(20, 6);
+		expect(pockets[0]!.y - panelY).toBeCloseTo(20, 6);
 	});
 
 	it('is one undo step', () => {
 		const editor = createEditorState(insert({ enclosure: box() }));
 		const actions = packagingActions(editor);
-		actions.sizeDeckToEnclosure();
-		expect(packagingData(editor.design).deckW).not.toBe(280);
+		actions.sizePanelToEnclosure();
+		expect(flatData(editor.design).panelW).not.toBe(280);
 		editor.undo();
-		expect(packagingData(editor.design).deckW).toBe(280);
+		expect(flatData(editor.design).panelW).toBe(280);
 	});
 });
 
@@ -188,21 +196,23 @@ describe('the box in the document', () => {
 		const design = insert({ enclosure: box({ model: 'S-2516', color: 'white', lengthAxis: 'y' }) });
 		expect(parseDesign(serializeDesign(design))).toEqual(design);
 		const file = JSON.parse(serializeDesign(design));
-		file.design.workspaces.packaging.enclosure.height = 'tall';
-		expect(packagingData(parseDesign(JSON.stringify(file))).enclosure).toBeNull();
-		delete file.design.workspaces.packaging.enclosure;
-		expect(packagingData(parseDesign(JSON.stringify(file))).enclosure).toBeNull();
+		file.design.workspaces.packaging.inserts[0].enclosure.height = 'tall';
+		expect(flatData(parseDesign(JSON.stringify(file))).enclosure).toBeNull();
+		delete file.design.workspaces.packaging.inserts[0].enclosure;
+		expect(flatData(parseDesign(JSON.stringify(file))).enclosure).toBeNull();
 	});
 
-	it('is selected, framed, and removed like a part, on the deck sheet', () => {
+	it('is selected, framed, and removed like a part, on the insert sheet', () => {
 		const design = insert({ enclosure: box() });
-		expect(PACKAGING_WORKSPACE.selectionExists(design, ENCLOSURE_SELECTION)).toBe(true);
-		const bounds = PACKAGING_WORKSPACE.selectionBounds(design, ENCLOSURE_SELECTION, 'deck')!;
+		expect(PACKAGING_WORKSPACE.selectionExists(design, enclosureSelection('deck'))).toBe(true);
+		const bounds = PACKAGING_WORKSPACE.selectionBounds(design, enclosureSelection('deck'), 'deck')!;
 		expect(bounds.right - bounds.left).toBeCloseTo(300, 6);
-		expect(PACKAGING_WORKSPACE.selectionBounds(design, ENCLOSURE_SELECTION, 'parts')).toBeNull();
-		const without = PACKAGING_WORKSPACE.removeSelection(design, ENCLOSURE_SELECTION);
-		expect(packagingData(without).enclosure).toBeNull();
-		expect(PACKAGING_WORKSPACE.selectionExists(without, ENCLOSURE_SELECTION)).toBe(false);
+		expect(
+			PACKAGING_WORKSPACE.selectionBounds(design, enclosureSelection('deck'), 'parts')
+		).toBeNull();
+		const without = PACKAGING_WORKSPACE.removeSelection(design, enclosureSelection('deck'));
+		expect(flatData(without).enclosure).toBeNull();
+		expect(PACKAGING_WORKSPACE.selectionExists(without, enclosureSelection('deck'))).toBe(false);
 	});
 
 	it('never reaches a program', () => {
@@ -213,7 +223,7 @@ describe('the box in the document', () => {
 });
 
 describe('plan measurements', () => {
-	it('give the deck, and the box around it on the other two sides', () => {
+	it('give the panel, and the box around it on the other two sides', () => {
 		expect(packagingAnnotations(insert(), 'deck').dimensions.map((item) => item.text)).toEqual([
 			'11.024 in',
 			'7.087 in'
@@ -230,10 +240,10 @@ describe('plan measurements', () => {
 	it('stand outside the edge they measure, or inside it when there is no sheet there', () => {
 		const heights = (design: DesignState) =>
 			packagingAnnotations(design, 'deck').dimensions.map((item) => dimensionLines(item)!.middle);
-		const [below, left] = heights(insert({ deckX: 60, deckY: 60 }));
+		const [below, left] = heights(insert({ panelX: 60, panelY: 60 }));
 		expect(below!.y).toBeLessThan(60);
 		expect(left!.x).toBeLessThan(60);
-		const [inside, within] = heights(insert({ deckX: 0, deckY: 0, perimeterType: 'plain' }));
+		const [inside, within] = heights(insert({ panelX: 0, panelY: 0, perimeterType: 'plain' }));
 		expect(inside!.y).toBeGreaterThan(0);
 		expect(within!.x).toBeGreaterThan(0);
 	});

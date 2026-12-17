@@ -1,5 +1,5 @@
 import { round, snap, snapWithin } from '$lib/core/units.js';
-import type { PackagingData, Pocket, Support } from './types.js';
+import type { Insert, Pocket, Support } from './types.js';
 import type { PackagingView } from './view.js';
 import { perimeterExtents } from './perimeter.js';
 import { riserFlatBounds } from './supports.js';
@@ -13,14 +13,14 @@ import type { Point } from '$lib/core/geometry/primitives.js';
  */
 export type DragView = PackagingView & { readonly snapEnabled: boolean };
 
-/** Smallest deck a drag may produce, in millimeters. */
-export const MIN_DECK = 25;
+/** Smallest panel a drag may produce, in millimeters. */
+export const MIN_PANEL = 25;
 /** Smallest opening or support a drag may produce, in millimeters. */
 export const MIN_COMPONENT = 5;
 
 export type Corner = 'nw' | 'ne' | 'sw' | 'se';
 
-export type DeckAction =
+export type PanelAction =
 	| 'move'
 	| 'left'
 	| 'right'
@@ -31,28 +31,34 @@ export type DeckAction =
 	| 'wall-bottom'
 	| 'wall-top';
 
-export type DeckOriginal = {
+export type PanelOriginal = {
 	readonly x: number;
 	readonly y: number;
 	readonly w: number;
 	readonly h: number;
 	readonly wall: number;
-	/** Pocket positions at drag start, so a deck move carries them along. */
+	/** Pocket positions at drag start, so a panel move carries them along. */
 	readonly pockets: readonly { readonly id: string; readonly x: number; readonly y: number }[];
 };
 
+/** What a panel drag changes: the insert's own settings, and its openings when the panel moves. */
+export type PanelChange = {
+	readonly insert: Partial<Omit<Insert, 'sheetId'>>;
+	readonly pockets?: readonly Pocket[];
+};
+
 /**
- * Applies a deck drag. Moving the deck carries its openings with it; dragging
+ * Applies a panel drag. Moving the panel carries its openings with it; dragging
  * an edge resizes it; dragging a wall grip changes the perimeter wall height,
  * limited so the unfolded blank still fits the stock on every enabled side.
  */
-export function applyDeckDrag(
+export function applyPanelDrag(
 	design: DragView,
-	action: DeckAction,
-	original: DeckOriginal,
+	action: PanelAction,
+	original: PanelOriginal,
 	start: Point,
 	current: Point
-): Partial<PackagingData> {
+): PanelChange {
 	const extents = perimeterExtents(design);
 	const snapping = design.snapEnabled;
 	const dx = current.x - start.x;
@@ -69,18 +75,20 @@ export function applyDeckDrag(
 						? start.y - current.y
 						: dy;
 		const limits: number[] = [];
-		if (design.perimeterSides.left) limits.push(design.deckX - design.perimeterFlange);
+		if (design.perimeterSides.left) limits.push(design.panelX - design.perimeterFlange);
 		if (design.perimeterSides.right) {
-			limits.push(design.sheetWidth - (design.deckX + design.deckW) - design.perimeterFlange);
+			limits.push(design.sheetWidth - (design.panelX + design.panelW) - design.perimeterFlange);
 		}
-		if (design.perimeterSides.bottom) limits.push(design.deckY - design.perimeterFlange);
+		if (design.perimeterSides.bottom) limits.push(design.panelY - design.perimeterFlange);
 		if (design.perimeterSides.top) {
-			limits.push(design.sheetHeight - (design.deckY + design.deckH) - design.perimeterFlange);
+			limits.push(design.sheetHeight - (design.panelY + design.panelH) - design.perimeterFlange);
 		}
 		return {
-			perimeterWall: round(
-				snapWithin(original.wall + delta, 1, Math.max(1, Math.min(...limits)), snapping)
-			)
+			insert: {
+				perimeterWall: round(
+					snapWithin(original.wall + delta, 1, Math.max(1, Math.min(...limits)), snapping)
+				)
+			}
 		};
 	}
 
@@ -101,11 +109,12 @@ export function applyDeckDrag(
 		const shiftY = y - original.y;
 		const moved = new Map(original.pockets.map((p) => [p.id, p]));
 		return {
-			deckX: round(x),
-			deckY: round(y),
+			insert: { panelX: round(x), panelY: round(y) },
 			pockets: design.pockets.map((pocket) => {
 				const position = moved.get(pocket.id);
-				if (!position || pocket.host.kind !== 'deck') return pocket;
+				if (!position || pocket.host.kind !== 'panel' || pocket.host.sheetId !== design.insertId) {
+					return pocket;
+				}
 				return { ...pocket, x: round(position.x + shiftX), y: round(position.y + shiftY) };
 			})
 		};
@@ -113,30 +122,43 @@ export function applyDeckDrag(
 
 	if (action === 'left') {
 		const right = original.x + original.w;
-		const deckX = round(snapWithin(original.x + dx, extents.left, right - MIN_DECK, snapping));
-		return { deckX, deckW: round(Math.max(MIN_DECK, snap(right - deckX, snapping))) };
+		const panelX = round(snapWithin(original.x + dx, extents.left, right - MIN_PANEL, snapping));
+		return {
+			insert: { panelX, panelW: round(Math.max(MIN_PANEL, snap(right - panelX, snapping))) }
+		};
 	}
 	if (action === 'right') {
 		return {
-			deckW: round(
-				snapWithin(
-					original.w + dx,
-					MIN_DECK,
-					design.sheetWidth - extents.right - original.x,
-					snapping
+			insert: {
+				panelW: round(
+					snapWithin(
+						original.w + dx,
+						MIN_PANEL,
+						design.sheetWidth - extents.right - original.x,
+						snapping
+					)
 				)
-			)
+			}
 		};
 	}
 	if (action === 'bottom') {
 		const top = original.y + original.h;
-		const deckY = round(snapWithin(original.y + dy, extents.bottom, top - MIN_DECK, snapping));
-		return { deckY, deckH: round(Math.max(MIN_DECK, snap(top - deckY, snapping))) };
+		const panelY = round(snapWithin(original.y + dy, extents.bottom, top - MIN_PANEL, snapping));
+		return {
+			insert: { panelY, panelH: round(Math.max(MIN_PANEL, snap(top - panelY, snapping))) }
+		};
 	}
 	return {
-		deckH: round(
-			snapWithin(original.h + dy, MIN_DECK, design.sheetHeight - extents.top - original.y, snapping)
-		)
+		insert: {
+			panelH: round(
+				snapWithin(
+					original.h + dy,
+					MIN_PANEL,
+					design.sheetHeight - extents.top - original.y,
+					snapping
+				)
+			)
+		}
 	};
 }
 
@@ -156,7 +178,7 @@ export type Area = {
 
 /**
  * Applies an opening drag. Openings stay inside the area of board they are cut
- * into — the finished top deck unless another is given — because a cutout
+ * into — the finished top panel unless another is given — because a cutout
  * crossing the edge of its board is not manufacturable.
  */
 export function applyPocketDrag(
@@ -167,25 +189,25 @@ export function applyPocketDrag(
 	start: Point,
 	current: Point,
 	area: Area = {
-		left: design.deckX,
-		right: design.deckX + design.deckW,
-		bottom: design.deckY,
-		top: design.deckY + design.deckH
+		left: design.panelX,
+		right: design.panelX + design.panelW,
+		bottom: design.panelY,
+		top: design.panelY + design.panelH
 	}
 ): Pick<Pocket, 'x' | 'y' | 'w' | 'h'> {
 	const snapping = design.snapEnabled;
-	const deckLeft = area.left;
-	const deckBottom = area.bottom;
-	const deckRight = area.right;
-	const deckTop = area.top;
+	const panelLeft = area.left;
+	const panelBottom = area.bottom;
+	const panelRight = area.right;
+	const panelTop = area.top;
 
 	if (type === 'move') {
 		return {
 			x: round(
-				snapWithin(original.x + current.x - start.x, deckLeft, deckRight - original.w, snapping)
+				snapWithin(original.x + current.x - start.x, panelLeft, panelRight - original.w, snapping)
 			),
 			y: round(
-				snapWithin(original.y + current.y - start.y, deckBottom, deckTop - original.h, snapping)
+				snapWithin(original.y + current.y - start.y, panelBottom, panelTop - original.h, snapping)
 			),
 			w: original.w,
 			h: original.h
@@ -199,20 +221,20 @@ export function applyPocketDrag(
 	let { x, y, w, h } = original;
 
 	if (handle?.includes('w')) {
-		w = round(snapWithin(right - current.x, MIN_COMPONENT, right - deckLeft, snapping));
+		w = round(snapWithin(right - current.x, MIN_COMPONENT, right - panelLeft, snapping));
 		x = round(right - w);
 	}
 	if (handle?.includes('e')) {
 		x = left;
-		w = round(snapWithin(current.x - left, MIN_COMPONENT, deckRight - left, snapping));
+		w = round(snapWithin(current.x - left, MIN_COMPONENT, panelRight - left, snapping));
 	}
 	if (handle?.includes('s')) {
-		h = round(snapWithin(top - current.y, MIN_COMPONENT, top - deckBottom, snapping));
+		h = round(snapWithin(top - current.y, MIN_COMPONENT, top - panelBottom, snapping));
 		y = round(top - h);
 	}
 	if (handle?.includes('n')) {
 		y = bottom;
-		h = round(snapWithin(current.y - bottom, MIN_COMPONENT, deckTop - bottom, snapping));
+		h = round(snapWithin(current.y - bottom, MIN_COMPONENT, panelTop - bottom, snapping));
 	}
 	return { x, y, w, h };
 }
@@ -289,7 +311,7 @@ export function applySupportDrag(
 }
 
 /**
- * Places a support on the deck by its assembly position, clamped to its mount.
+ * Places a support on the panel by its assembly position, clamped to its mount.
  *
  * `originalOrigin` is the support's global origin, while `assemblyX`/`assemblyY`
  * are relative to whatever it is mounted to, so the parent's own origin is

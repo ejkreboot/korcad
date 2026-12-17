@@ -7,8 +7,8 @@ export const sameRegion = (a: RegionRef, b: RegionRef): boolean => regionKey(a) 
 
 const regionKey = (ref: RegionRef): string => {
 	switch (ref.kind) {
-		case 'deck':
-			return 'deck';
+		case 'panel':
+			return `panel:${ref.sheetId}`;
 		case 'support':
 			return `support:${ref.supportId}`;
 		case 'part':
@@ -20,13 +20,13 @@ const regionKey = (ref: RegionRef): string => {
 
 /** The sheet an opening is cut from: its region's, or `null` when that region is gone. */
 export function pocketSheetId(
-	view: Pick<PackagingView, 'deckSheetId' | 'supports' | 'parts'>,
+	view: Pick<PackagingView, 'inserts' | 'supports' | 'parts'>,
 	pocket: Pick<Pocket, 'host'>
 ): string | null {
 	const { host } = pocket;
 	switch (host.kind) {
-		case 'deck':
-			return view.deckSheetId;
+		case 'panel':
+			return view.inserts.some((insert) => insert.sheetId === host.sheetId) ? host.sheetId : null;
 		case 'stock':
 			return host.sheetId;
 		case 'support':

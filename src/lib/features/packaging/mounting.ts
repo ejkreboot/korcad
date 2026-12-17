@@ -40,11 +40,11 @@ export function supportAssemblyOrigin(
 export function supportPlacementLimits(
 	support: Support,
 	supports: readonly Support[],
-	deck: { readonly deckW: number; readonly deckH: number }
+	panel: { readonly panelW: number; readonly panelH: number }
 ): { maxX: number; maxY: number } {
 	const parent = supportParent(support, supports);
 	return {
-		maxX: Math.max(0, (parent?.w || deck.deckW) - support.w),
-		maxY: Math.max(0, (parent?.d || deck.deckH) - support.d)
+		maxX: Math.max(0, (parent?.w || panel.panelW) - support.w),
+		maxY: Math.max(0, (parent?.d || panel.panelH) - support.d)
 	};
 }

@@ -179,7 +179,7 @@ export function designFileName(design: DesignState): string {
 
 /**
  * The stem of the files exported from a sheet. It leads with the project's name
- * once there is one, since every packaging project has a sheet called Deck.
+ * once there is one, since every project has a Sheet 1.
  */
 export function sheetFileStem(design: DesignState, sheetId: string): string {
 	const sheet = slugify(design.sheets.find(({ id }) => id === sheetId)?.name ?? 'sheet');

@@ -48,12 +48,12 @@
 			aria-expanded={expanded}
 			onclick={() => (expanded = !expanded)}
 		>
-			<Icon name="expand_more" size={18} />
 			<span>{title}</span>
 		</button>
 		<!-- Beside the toggle rather than in it, so the toggle keeps the panel's name. -->
 		{#if status}<span class="panel-status">{status}</span>{/if}
 		{#if badge}<span class="panel-badge">{badge}</span>{/if}
+		<Icon name="expand_more" size={18} />
 	</h2>
 	{#if expanded}
 		<div class="panel-body">{@render children()}</div>
@@ -61,24 +61,32 @@
 </section>
 
 <style>
-	/* A collapsed panel is just its header, so it loses the body's spacing. */
+	/* The whole heading line folds the panel, its words in line with what is under them. */
 	.collapsible h2 {
+		position: relative;
 		display: flex;
 		align-items: center;
 		gap: 8px;
+		min-height: 20px;
 		margin: 0;
 	}
 
+	.collapsible {
+		padding-top: 14px;
+		padding-bottom: 22px;
+	}
+
+	.is-collapsed {
+		padding-bottom: 14px;
+	}
+
 	.collapsible:not(.is-collapsed) h2 {
-		margin-bottom: 12px;
+		margin-bottom: 16px;
 	}
 
 	.collapse-toggle {
-		display: flex;
-		align-items: center;
 		/* The toggle takes what the status leaves, so the status is only cut short when it must be. */
 		flex: 1 1 0;
-		gap: 6px;
 		min-width: max-content;
 		padding: 0;
 		border: 0;
@@ -89,16 +97,34 @@
 		cursor: pointer;
 	}
 
-	.collapse-toggle:hover {
-		color: var(--accent);
+	.collapse-toggle::after {
+		content: '';
+		position: absolute;
+		inset: -14px calc(var(--gutter) * -1);
 	}
 
-	/* The chevron points down when open and at the title when closed. */
-	.collapse-toggle :global(.icon) {
-		transition: transform 120ms ease;
+	.collapse-toggle:focus-visible {
+		outline: none;
 	}
 
-	.is-collapsed .collapse-toggle :global(.icon) {
-		transform: rotate(-90deg);
+	.collapse-toggle:focus-visible::after {
+		outline: 2px solid var(--accent);
+		outline-offset: -3px;
+		border-radius: 8px;
+	}
+
+	.collapsible h2 :global(.icon) {
+		flex: none;
+		margin-right: -3px;
+		color: var(--ink-faint);
+		transition: transform 160ms ease;
+	}
+
+	.collapsible h2:hover :global(.icon) {
+		color: var(--ink);
+	}
+
+	.collapsible:not(.is-collapsed) h2 :global(.icon) {
+		transform: rotate(180deg);
 	}
 </style>

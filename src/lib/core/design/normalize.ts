@@ -20,6 +20,8 @@ export const finite = (value: unknown): value is number =>
  */
 export type WorkspaceReader = {
 	readonly id: WorkspaceId;
+	/** What a sheet of this workspace may be for, the first being what it is unless it says. */
+	readonly sheetTypes: readonly { readonly id: string }[];
 	normalize(raw: unknown, document: DesignState): DesignState;
 };
 
@@ -116,23 +118,27 @@ function stock(value: unknown): StockSettings {
 function sheets(value: unknown, profiles: readonly MachineProfile[], readers: DocumentReaders) {
 	const fallbackProfile = profiles[0]!.id;
 	const known = readers.workspaces.map((reader) => reader.id);
+	const typesOf = (id: WorkspaceId) =>
+		readers.workspaces.find((reader) => reader.id === id)!.sheetTypes.map((type) => type.id);
 	if (!Array.isArray(value)) return [];
-	return value.flatMap((entry): Sheet[] =>
-		isRecord(entry) && typeof entry.id === 'string'
-			? [
-					{
-						id: entry.id,
-						name: typeof entry.name === 'string' ? entry.name : entry.id,
-						workspace: enumerated(entry.workspace, known, readers.defaultWorkspace),
-						machineProfileId:
-							typeof entry.machineProfileId === 'string' &&
-							profiles.some((profile) => profile.id === entry.machineProfileId)
-								? entry.machineProfileId
-								: fallbackProfile
-					}
-				]
-			: []
-	);
+	return value.flatMap((entry): Sheet[] => {
+		if (!isRecord(entry) || typeof entry.id !== 'string') return [];
+		const workspace = enumerated(entry.workspace, known, readers.defaultWorkspace);
+		const types = typesOf(workspace);
+		return [
+			{
+				id: entry.id,
+				name: typeof entry.name === 'string' ? entry.name : entry.id,
+				workspace,
+				type: enumerated(entry.type, types, types[0]!),
+				machineProfileId:
+					typeof entry.machineProfileId === 'string' &&
+					profiles.some((profile) => profile.id === entry.machineProfileId)
+						? entry.machineProfileId
+						: fallbackProfile
+			}
+		];
+	});
 }
 
 /**

@@ -12,13 +12,13 @@ import {
 	DEFAULT_BOARD,
 	withBoardType
 } from '$lib/features/packaging/boards.js';
-import { createPocket, supportDefaults } from '$lib/features/packaging/defaults.js';
+import { supportDefaults } from '$lib/features/packaging/defaults.js';
 import { packagingGcode } from '$lib/features/packaging/gcode.js';
 import { allGeometry } from '$lib/features/packaging/model.js';
 import type { Support } from '$lib/features/packaging/types.js';
 import { packagingData } from '$lib/features/packaging/view.js';
 import { parseDesign } from '$lib/features/document.js';
-import { makeDesign, view } from '../../support/designs.js';
+import { createPocket, makeDesign, view } from '../../support/designs.js';
 
 describe('the board library', () => {
 	it('gives every board a thickness it could be, named once', () => {
@@ -89,12 +89,12 @@ describe('which way a folded face points', () => {
 		w: 80,
 		d: 60,
 		h: 30,
-		mount: { anchor: 'deck-top', offset: 0 },
+		mount: { anchor: 'panel-top', offset: 0 },
 		...values
 	});
 
-	it('is up for the deck, out for its walls, and down for flanges rolled under', () => {
-		const { parts } = group(makeDesign(), 'deck');
+	it('is up for the panel, out for its walls, and down for flanges rolled under', () => {
+		const { parts } = group(makeDesign(), 'panel');
 		expect(facing(parts, point3(0, 0, 1)).map((part) => part.panel)).toEqual(['panel']);
 		for (const [side, out] of [
 			['right', point3(1, 0, 0)],
@@ -108,8 +108,8 @@ describe('which way a folded face points', () => {
 	});
 
 	it('is in for walls folded the other way', () => {
-		const up = makeDesign({ foldDirections: { 'sheet:deck:perimeter-deck-fold': 'up' } });
-		const wall = group(up, 'deck').parts.find((part) => part.panel === 'wall-top');
+		const up = makeDesign({ foldDirections: { 'sheet:deck:perimeter-fold': 'up' } });
+		const wall = group(up, 'panel').parts.find((part) => part.panel === 'wall-top');
 		expect(wall?.facing.y).toBeCloseTo(-1, 9);
 	});
 
@@ -119,7 +119,7 @@ describe('which way a folded face points', () => {
 			wallDepth: 20,
 			sides: { top: true, right: true, bottom: true, left: true }
 		};
-		const { parts } = group(makeDesign({ pockets: [pocket] }), 'deck');
+		const { parts } = group(makeDesign({ pockets: [pocket] }), 'panel');
 		const left = parts.find((part) => part.panel === 'panel/p/left');
 		expect(left?.facing.x).toBeCloseTo(1, 9);
 		expect(parts.find((part) => part.panel === 'panel/p/top')?.facing.y).toBeCloseTo(-1, 9);
@@ -130,17 +130,17 @@ describe('which way a folded face points', () => {
 			group(makeDesign({ supports: [support(values)] }), 'riser:s').parts.find(
 				(part) => part.panel === 'wall-left'
 			)!.facing;
-		const tray = wall({ kind: 'tray', mount: { anchor: 'deck-underside', offset: 0 } });
+		const tray = wall({ kind: 'tray', mount: { anchor: 'panel-underside', offset: 0 } });
 		// Its walls lean, so its face tips up a little too.
 		expect(tray.x).toBeGreaterThan(0.9);
 		expect(wall({ kind: 'riser' }).x).toBeCloseTo(-1, 9);
 	});
 
-	it('names the folds round the deck, its openings, and each support', () => {
+	it('names the folds round the panel, its openings, and each support', () => {
 		const folded = makeDesign({ supports: [support({ kind: 'riser' })] });
-		// Four sides at the deck and at the flanges.
-		expect(group(folded, 'deck').folds).toHaveLength(8);
+		// Four sides at the panel and at the flanges.
+		expect(group(folded, 'panel').folds).toHaveLength(8);
 		expect(group(folded, 'riser:s').folds!.length).toBeGreaterThanOrEqual(8);
-		expect(group(makeDesign({ perimeterType: 'plain' }), 'deck').folds).toEqual([]);
+		expect(group(makeDesign({ perimeterType: 'plain' }), 'panel').folds).toEqual([]);
 	});
 });

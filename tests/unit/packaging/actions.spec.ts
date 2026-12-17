@@ -12,10 +12,9 @@ import {
 	updatePocket,
 	type DocumentHost
 } from '$lib/features/packaging/actions.js';
-import { createPocket } from '$lib/features/packaging/defaults.js';
 import { riserFlatBounds } from '$lib/features/packaging/supports.js';
 import { packagingData, packagingSheetView } from '$lib/features/packaging/view.js';
-import { foldedDesign, supportDesign } from '../../support/designs.js';
+import { createPocket, foldedDesign, supportDesign } from '../../support/designs.js';
 
 /** Packaging's verbs, as pure document changes and bound to an editor. */
 
@@ -30,7 +29,7 @@ describe('pure actions', () => {
 		);
 	});
 
-	it('places a tray net on a sheet other than the deck', () => {
+	it('places a tray net on a sheet other than the panel', () => {
 		const design = supportDesign();
 		const tray = { ...packagingData(design).supports[0]!, id: 'tray-2', sheetId: 'deck' };
 		const next = addSupport(design, tray, () => 'new-sheet');
@@ -48,9 +47,9 @@ describe('pure actions', () => {
 		expect(bounds.right).toBeLessThanOrEqual(SHEET + 1e-6);
 	});
 
-	it('removes the supports cut from a released sheet and nothing else', () => {
+	it('removes the supports cut from a released sheet', () => {
 		const design = supportDesign();
-		expect(packagingData(releaseSheet(design, 'deck')).supports).toHaveLength(2);
+		expect(packagingData(releaseSheet(design, 'elsewhere')).supports).toHaveLength(2);
 		expect(packagingData(releaseSheet(design, 'parts')).supports).toEqual([]);
 	});
 });
@@ -87,8 +86,8 @@ describe('bound actions', () => {
 	it('preview without recording a step', () => {
 		const host = fakeHost(foldedDesign());
 		const actions = packagingActions(host);
-		actions.previewPackaging({ deckW: 321 });
+		actions.previewPanel({ insert: { panelW: 321 } });
 		expect(host.steps).toBe(0);
-		expect(actions.view.deckW).toBe(321);
+		expect(actions.view.panelW).toBe(321);
 	});
 });

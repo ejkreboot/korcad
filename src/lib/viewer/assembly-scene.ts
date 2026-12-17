@@ -310,7 +310,8 @@ function footprintMesh(part: FootprintPart, selected: boolean): THREE.Mesh {
 		new THREE.MeshBasicMaterial({
 			color: PLACEMENT_GREEN,
 			transparent: true,
-			opacity: selected ? 0.3 : 0.13,
+			// Unseen until its part is picked, but there to be picked up through whatever covers it.
+			opacity: selected ? 0.3 : 0,
 			side: THREE.DoubleSide,
 			// The pad is an overlay, so it must not occlude the parts under it.
 			depthWrite: false
@@ -347,12 +348,16 @@ function addPart(
 		return [mesh];
 	}
 
-	if (part.material === 'product' && part.form === 'box') {
-		const block = boxGeometry(part);
-		block.translate(part.x + part.w / 2, part.y + part.d / 2, part.z + part.h / 2);
+	if (part.material === 'product' && part.form === 'sheet') {
+		const solid = sheetGeometry(part);
+		if (!solid) return [];
 		const mesh = new THREE.Mesh(
-			block,
-			new THREE.MeshStandardMaterial({ color: PRODUCT, roughness: 0.55, metalness: 0.05 })
+			solid,
+			new THREE.MeshStandardMaterial({
+				color: part.color ?? PRODUCT,
+				roughness: 0.55,
+				metalness: 0.05
+			})
 		);
 		mesh.castShadow = true;
 		mesh.receiveShadow = true;

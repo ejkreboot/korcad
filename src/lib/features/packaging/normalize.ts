@@ -1,8 +1,9 @@
 import { DEFAULT_MACHINE_PROFILE_ID } from '$lib/core/design/defaults.js';
 import { finite, groupIdOf, isRecord, normalizeGroups } from '$lib/core/design/normalize.js';
-import type { DesignState, FoldDirection, SideFlags } from '$lib/core/design/types.js';
+import type { DesignState, FoldDirection, Sheet, SideFlags } from '$lib/core/design/types.js';
 import {
 	createDefaultPackaging,
+	createInsert,
 	DEFAULT_CLEARANCE,
 	pocketDefaults,
 	supportDefaults
@@ -11,6 +12,7 @@ import { BOARD_TYPE_IDS, boardColor, DEFAULT_BOARD } from './boards.js';
 import type {
 	Board,
 	Enclosure,
+	Insert,
 	PackagingData,
 	Pocket,
 	PocketPurpose,
@@ -21,6 +23,7 @@ import type {
 	TemplatePart
 } from './types.js';
 import { readTemplate, TEMPLATES, type Template } from './templates.js';
+import { packagingData, withPackaging } from './view.js';
 
 /** Reads the packaging workspace out of an untrusted saved document. */
 
@@ -80,21 +83,30 @@ function labelOffset(value: unknown): { labelOffset?: { x: number; y: number } }
 function pocketsAndGroups(
 	savedPockets: unknown,
 	savedGroups: unknown,
-	supports: readonly Support[],
-	parts: readonly TemplatePart[],
-	products: readonly Product[],
+	{
+		inserts,
+		supports,
+		parts,
+		products
+	}: Pick<PackagingData, 'inserts' | 'supports' | 'parts' | 'products'>,
 	sheetIds: ReadonlySet<string>
 ): Pick<PackagingData, 'pockets' | 'pocketGroups'> {
 	// An opening cut into a support or sheet the file does not have has nothing to be cut from.
-	const pockets = (Array.isArray(savedPockets) ? savedPockets.map(normalizePocket) : []).filter(
-		({ host }) =>
-			host.kind === 'deck' ||
-			(host.kind === 'support'
-				? supports.some((support) => support.id === host.supportId)
-				: host.kind === 'part'
-					? parts.some((part) => part.id === host.partId)
-					: sheetIds.has(host.sheetId))
-	);
+	const firstInsert = inserts[0]?.sheetId ?? '';
+	const pockets = (Array.isArray(savedPockets) ? savedPockets : [])
+		.map((pocket, index) => normalizePocket(pocket, index, firstInsert))
+		.filter(({ host }) => {
+			switch (host.kind) {
+				case 'panel':
+					return inserts.some((insert) => insert.sheetId === host.sheetId);
+				case 'support':
+					return supports.some((support) => support.id === host.supportId);
+				case 'part':
+					return parts.some((part) => part.id === host.partId);
+				case 'stock':
+					return sheetIds.has(host.sheetId);
+			}
+		});
 	const memberOf = new Set(pockets.flatMap((pocket) => pocket.groupId ?? []));
 	const pocketGroups = normalizeGroups(savedGroups, memberOf, new Set());
 	const kept = new Set(pocketGroups.map((group) => group.id));
@@ -114,7 +126,8 @@ function pocketsAndGroups(
 	};
 }
 
-function regionRef(value: unknown): RegionRef {
+/** What an opening is cut into; the first insert's panel when the file does not say. */
+function regionRef(value: unknown, firstInsert: string): RegionRef {
 	if (isRecord(value) && value.kind === 'support' && typeof value.supportId === 'string') {
 		return { kind: 'support', supportId: value.supportId };
 	}
@@ -124,10 +137,12 @@ function regionRef(value: unknown): RegionRef {
 	if (isRecord(value) && value.kind === 'stock' && typeof value.sheetId === 'string') {
 		return { kind: 'stock', sheetId: value.sheetId };
 	}
-	return { kind: 'deck' };
+	const sheetId =
+		isRecord(value) && typeof value.sheetId === 'string' ? value.sheetId : firstInsert;
+	return { kind: 'panel', sheetId };
 }
 
-function normalizePocket(value: unknown, index: number): Pocket {
+function normalizePocket(value: unknown, index: number, firstInsert: string): Pocket {
 	const source = isRecord(value) ? value : {};
 	const base = pocketDefaults();
 	const shape =
@@ -139,7 +154,7 @@ function normalizePocket(value: unknown, index: number): Pocket {
 			: base.shape;
 	return {
 		id: typeof source.id === 'string' ? source.id : `pocket-${index + 1}`,
-		host: regionRef(source.host),
+		host: regionRef(source.host, firstInsert),
 		name: typeof source.name === 'string' ? source.name : `Cutout ${index + 1}`,
 		purpose: POCKET_PURPOSES.includes(source.purpose as PocketPurpose)
 			? (source.purpose as PocketPurpose)
@@ -172,7 +187,7 @@ function normalizePocket(value: unknown, index: number): Pocket {
 function normalizeMount(source: Record<string, unknown>, fallback: SupportMount): SupportMount {
 	const offset = finite(source.offset) ? source.offset : fallback.offset;
 	const anchor = source.anchor;
-	if (anchor === 'box-floor' || anchor === 'deck-top' || anchor === 'deck-underside') {
+	if (anchor === 'box-floor' || anchor === 'panel-top' || anchor === 'panel-underside') {
 		return { anchor, offset };
 	}
 	if (anchor === 'support-top') {
@@ -183,19 +198,28 @@ function normalizeMount(source: Record<string, unknown>, fallback: SupportMount)
 	return fallback;
 }
 
-function normalizeSupport(value: unknown, index: number, deckSheetId: string): Support {
+function normalizeSupport(
+	value: unknown,
+	index: number,
+	inserts: readonly Insert[],
+	products: readonly Product[]
+): Support {
 	const source = isRecord(value) ? value : {};
-	const base = supportDefaults(deckSheetId);
+	const insert = inserts.find((item) => item.sheetId === source.insertId) ?? inserts[0];
+	const base = supportDefaults(insert?.sheetId ?? '');
 	const kind: Support['kind'] =
 		source.kind === 'tray' ? 'tray' : source.kind === 'platform' ? 'platform' : 'riser';
 	const defaultMount: SupportMount =
-		kind === 'tray' ? { anchor: 'deck-underside', offset: 0 } : { anchor: 'box-floor', offset: 0 };
+		kind === 'tray' ? { anchor: 'panel-underside', offset: 0 } : { anchor: 'box-floor', offset: 0 };
 	const mountSource = isRecord(source.mount) ? source.mount : {};
 
 	return {
 		kind,
 		id: typeof source.id === 'string' ? source.id : `support-${index + 1}`,
 		name: typeof source.name === 'string' ? source.name : `Support ${index + 1}`,
+		insertId: base.insertId,
+		productId:
+			kind === 'tray' ? (products.find(({ id }) => id === source.productId)?.id ?? null) : null,
 		sheetId: typeof source.sheetId === 'string' ? source.sheetId : base.sheetId,
 		w: finite(source.w) ? source.w : 0,
 		d: finite(source.d) ? source.d : 0,
@@ -237,6 +261,13 @@ function normalizeBoard(value: unknown): Board {
 	};
 }
 
+/** A product's plan. An outline that is missing or no outline at all leaves its box. */
+function productShape(entry: Record<string, unknown>): Pick<Product, 'shape' | 'outline'> {
+	const outline = entry.shape === 'outline' ? profile(entry.outline) : null;
+	if (outline && outline.length >= 3) return { shape: 'outline', outline };
+	return { shape: entry.shape === 'round' ? 'round' : 'box', outline: null };
+}
+
 /** Reads what is packed. A product with no size holds nothing open, so it goes. */
 function normalizeProducts(value: unknown): Product[] {
 	const seen = new Set<string>();
@@ -250,6 +281,7 @@ function normalizeProducts(value: unknown): Product[] {
 			{
 				id,
 				name: typeof entry.name === 'string' ? entry.name : `Product ${index + 1}`,
+				...productShape(entry),
 				length,
 				width,
 				height,
@@ -267,7 +299,7 @@ const normalizeTemplates = (value: unknown): Template[] =>
 function normalizeParts(
 	value: unknown,
 	templates: readonly Template[],
-	deckSheetId: string
+	fallbackSheetId: string
 ): TemplatePart[] {
 	const known = [...templates, ...TEMPLATES];
 	const seen = new Set<string>();
@@ -289,7 +321,7 @@ function normalizeParts(
 						return [key, finite(saved) ? saved : size];
 					})
 				),
-				sheetId: typeof source.sheetId === 'string' ? source.sheetId : deckSheetId,
+				sheetId: typeof source.sheetId === 'string' ? source.sheetId : fallbackSheetId,
 				flatX: finite(source.flatX) ? source.flatX : 0,
 				flatY: finite(source.flatY) ? source.flatY : 0,
 				turned: source.turned === true,
@@ -316,12 +348,68 @@ function normalizeEnclosure(value: unknown): Enclosure | null {
 	};
 }
 
+/** Reads an insert, or `null` for one that names no sheet, which nothing could be cut from. */
+function normalizeInsert(raw: unknown): Insert | null {
+	if (!isRecord(raw) || typeof raw.sheetId !== 'string' || !raw.sheetId) return null;
+	const saved = raw;
+	const defaults = createInsert(raw.sheetId);
+	const number = (key: keyof Insert, fallback: number): number => {
+		const value = saved[key];
+		return finite(value) ? value : fallback;
+	};
+	return {
+		sheetId: raw.sheetId,
+		panelX: number('panelX', defaults.panelX),
+		panelY: number('panelY', defaults.panelY),
+		panelW: number('panelW', defaults.panelW),
+		panelH: number('panelH', defaults.panelH),
+		perimeterType: choice(
+			saved.perimeterType,
+			['plain', 'folded', 'joist'] as const,
+			defaults.perimeterType
+		),
+		perimeterWall: number('perimeterWall', defaults.perimeterWall),
+		perimeterFlange: number('perimeterFlange', defaults.perimeterFlange),
+		perimeterRelief: number('perimeterRelief', defaults.perimeterRelief),
+		perimeterSides: sideFlags(saved.perimeterSides, defaults.perimeterSides),
+		joistAxis: choice(saved.joistAxis, ['vertical', 'horizontal'] as const, defaults.joistAxis),
+		joistFolds: number('joistFolds', defaults.joistFolds),
+		joistHeight: number('joistHeight', defaults.joistHeight),
+		joistDepth: number('joistDepth', defaults.joistDepth),
+		joistLockWidth: number('joistLockWidth', defaults.joistLockWidth),
+		joistSlotClearance: number('joistSlotClearance', defaults.joistSlotClearance),
+		enclosure: normalizeEnclosure(saved.enclosure)
+	};
+}
+
+const choice = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+	allowed.find((item) => item === value) ?? fallback;
+
 /**
- * Reads packaging data and makes sure its deck has a sheet to be cut from.
+ * Gives every sheet of type `insert` the insert it is cut as, and no insert a
+ * sheet of another type. What the type says is what the 3D view goes by, so the
+ * two are kept in step on every change and every file read.
+ */
+export function matchInsertsToSheets(design: DesignState): DesignState {
+	const data = design.workspaces.packaging;
+	if (!data) return design;
+	const wanted = design.sheets.filter(
+		(sheet) => sheet.workspace === 'packaging' && sheet.type === 'insert'
+	);
+	const missing = wanted.filter(
+		(sheet) => !data.inserts.some((insert) => insert.sheetId === sheet.id)
+	);
+	if (!missing.length) return design;
+	const inserts = [...data.inserts, ...missing.map((sheet) => createInsert(sheet.id))];
+	return { ...design, workspaces: { ...design.workspaces, packaging: { ...data, inserts } } };
+}
+
+/**
+ * Reads packaging data and makes sure every insert has a sheet to be cut from.
  *
- * A document that lost its deck sheet — hand-edited, or saved before sheets
- * existed — gets one back at the front of the list rather than losing the deck
- * blank, which is the design itself.
+ * A document that lost an insert's sheet, hand-edited or cut short, gets one
+ * back at the front of the list rather than losing the insert, which is the
+ * design itself.
  */
 export function normalizePackaging(raw: unknown, document: DesignState): DesignState {
 	const saved = isRecord(raw) ? raw : {};
@@ -330,50 +418,49 @@ export function normalizePackaging(raw: unknown, document: DesignState): DesignS
 		const value = saved[key];
 		return finite(value) ? value : fallback;
 	};
-	const enumerated = <T extends string>(
-		key: keyof PackagingData,
-		allowed: readonly T[],
-		fallback: T
-	): T => {
-		const value = saved[key];
-		return typeof value === 'string' && (allowed as readonly string[]).includes(value)
-			? (value as T)
-			: fallback;
-	};
-	const deckSheetId =
-		typeof saved.deckSheetId === 'string' && saved.deckSheetId
-			? saved.deckSheetId
-			: defaults.deckSheetId;
+	const seen = new Set<string>();
+	const inserts = (Array.isArray(saved.inserts) ? saved.inserts : []).flatMap((entry): Insert[] => {
+		const insert = normalizeInsert(entry);
+		if (!insert || seen.has(insert.sheetId)) return [];
+		seen.add(insert.sheetId);
+		return [insert];
+	});
+	const lost = inserts.filter(
+		({ sheetId }) => !document.sheets.some((sheet) => sheet.id === sheetId)
+	);
+	const sheets = [
+		...lost.map((insert, index): Sheet => ({
+			id: insert.sheetId,
+			name: `Insert ${index + 1}`,
+			workspace: 'packaging',
+			type: 'insert',
+			machineProfileId: document.machineProfiles[0]?.id ?? DEFAULT_MACHINE_PROFILE_ID
+		})),
+		...document.sheets.map((sheet): Sheet =>
+			seen.has(sheet.id) ? { ...sheet, workspace: 'packaging', type: 'insert' } : sheet
+		)
+	];
+	const fallbackSheetId =
+		sheets.find((sheet) => sheet.workspace === 'packaging')?.id ?? sheets[0]?.id ?? '';
 
-	const supports = Array.isArray(saved.supports)
-		? saved.supports.map((support, index) => normalizeSupport(support, index, deckSheetId))
-		: [];
 	const templates = normalizeTemplates(saved.templates);
-	const parts = normalizeParts(saved.parts, templates, deckSheetId);
+	const parts = normalizeParts(saved.parts, templates, fallbackSheetId);
 	const products = normalizeProducts(saved.products);
-	const packaging: PackagingData = {
-		deckSheetId,
-		deckX: number('deckX', defaults.deckX),
-		deckY: number('deckY', defaults.deckY),
-		deckW: number('deckW', defaults.deckW),
-		deckH: number('deckH', defaults.deckH),
-		perimeterType: enumerated(
-			'perimeterType',
-			['plain', 'folded', 'joist'] as const,
-			defaults.perimeterType
-		),
-		perimeterWall: number('perimeterWall', defaults.perimeterWall),
-		perimeterFlange: number('perimeterFlange', defaults.perimeterFlange),
-		perimeterRelief: number('perimeterRelief', defaults.perimeterRelief),
-		perimeterSides: sideFlags(saved.perimeterSides, defaults.perimeterSides),
-		joistAxis: enumerated('joistAxis', ['vertical', 'horizontal'] as const, defaults.joistAxis),
-		joistFolds: number('joistFolds', defaults.joistFolds),
-		joistHeight: number('joistHeight', defaults.joistHeight),
-		joistDepth: number('joistDepth', defaults.joistDepth),
-		joistLockWidth: number('joistLockWidth', defaults.joistLockWidth),
-		joistSlotClearance: number('joistSlotClearance', defaults.joistSlotClearance),
-		foldCompensation: enumerated(
-			'foldCompensation',
+	const matched = matchInsertsToSheets({
+		...document,
+		sheets,
+		workspaces: { ...document.workspaces, packaging: { ...defaults, inserts } }
+	});
+	const every = packagingData(matched).inserts;
+	const supports = every.length
+		? (Array.isArray(saved.supports) ? saved.supports : []).map((support, index) =>
+				normalizeSupport(support, index, every, products)
+			)
+		: [];
+	return withPackaging(matched, () => ({
+		inserts: every,
+		foldCompensation: choice(
+			saved.foldCompensation,
 			['none', 'computed', 'manual'] as const,
 			'none'
 		),
@@ -384,29 +471,13 @@ export function normalizePackaging(raw: unknown, document: DesignState): DesignS
 		...pocketsAndGroups(
 			saved.pockets,
 			saved.pocketGroups,
-			supports,
-			parts,
-			products,
-			new Set([deckSheetId, ...document.sheets.map((sheet) => sheet.id)])
+			{ inserts: every, supports, parts, products },
+			new Set(sheets.map((sheet) => sheet.id))
 		),
 		supports,
-		enclosure: normalizeEnclosure(saved.enclosure),
 		board: normalizeBoard(saved.board),
 		products,
 		parts,
 		templates
-	};
-
-	const sheets = document.sheets.some((sheet) => sheet.id === deckSheetId)
-		? document.sheets
-		: [
-				{
-					id: deckSheetId,
-					name: 'Deck',
-					workspace: 'packaging' as const,
-					machineProfileId: document.machineProfiles[0]?.id ?? DEFAULT_MACHINE_PROFILE_ID
-				},
-				...document.sheets
-			];
-	return { ...document, sheets, workspaces: { ...document.workspaces, packaging } };
+	}));
 }

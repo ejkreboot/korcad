@@ -1,7 +1,7 @@
 import { round, snapWithin } from '$lib/core/units.js';
 import type { Support, SupportAnchor, SupportMount } from './types.js';
-import type { PackagingView } from './view.js';
-import { canSpanToDeck, supportTopZ, type LevelSettings } from './levels.js';
+import { insertSupports, type PackagingView } from './view.js';
+import { canSpanToPanel, supportTopZ, type LevelSettings } from './levels.js';
 import { supportAssemblyOrigin, supportHasAncestor, supportParent } from './mounting.js';
 
 /**
@@ -9,15 +9,15 @@ import { supportAssemblyOrigin, supportHasAncestor, supportParent } from './moun
  *
  * Dropping decides a *relationship*, never a raw Z height: land a support on
  * top of another and it stacks on it; drag it off and it falls back to whatever
- * base that stack stood on. The floor/deck-top choice stays a deliberate one in
+ * base that stack stood on. The floor/panel-top choice stays a deliberate one in
  * the inspector, because a camera looking down at a closed box cannot tell the
- * two apart — the deck hides everything under it.
+ * two apart — the panel hides everything under it.
  *
  * Pure, so the gesture's meaning is unit-testable without a renderer.
  */
 
 export type DropSettings = LevelSettings &
-	Pick<PackagingView, 'supports' | 'deckW' | 'deckH'> & {
+	Pick<PackagingView, 'insertId' | 'panelW' | 'panelH'> & {
 		/** The editor's snap toggle; a drop lands on the snap grid when set. */
 		readonly snapEnabled: boolean;
 	};
@@ -49,7 +49,7 @@ export function canStackOn(
 	supports: readonly Support[]
 ): boolean {
 	if (candidate.id === dragged.id) return false;
-	// A tray has no top face to stand on: it is a hole in the deck.
+	// A tray has no top face to stand on: it is a hole in the panel.
 	if (candidate.kind === 'tray') return false;
 	if (dragged.kind === 'tray') return false;
 	return !supportHasAncestor(candidate, dragged.id, supports);
@@ -68,7 +68,7 @@ export function supportUnderPoint(
 ): Support | null {
 	let best: Support | null = null;
 	let bestTop = -Infinity;
-	for (const candidate of settings.supports) {
+	for (const candidate of insertSupports(settings)) {
 		if (!canStackOn(dragged, candidate, settings.supports)) continue;
 		const origin = supportAssemblyOrigin(candidate, settings.supports);
 		const inside =
@@ -109,17 +109,17 @@ export function resolveDrop(
 				{ anchor: baseAnchorOf(dragged, settings.supports), offset: 0 }
 			: dragged.mount;
 
-	// A part re-anchored onto a surface with no deck above it cannot span, so it
+	// A part re-anchored onto a surface with no panel above it cannot span, so it
 	// keeps the height it was showing instead of collapsing to nothing.
 	const landed: Support = { ...dragged, mount };
 	const heightMode: Support['heightMode'] =
-		dragged.heightMode === 'span' && !canSpanToDeck(landed, settings)
+		dragged.heightMode === 'span' && !canSpanToPanel(landed, settings)
 			? 'fixed'
 			: dragged.heightMode;
 
 	const hostOrigin = host ? supportAssemblyOrigin(host, settings.supports) : { x: 0, y: 0 };
-	const maxX = Math.max(0, (host?.w ?? settings.deckW) - dragged.w);
-	const maxY = Math.max(0, (host?.d ?? settings.deckH) - dragged.d);
+	const maxX = Math.max(0, (host?.w ?? settings.panelW) - dragged.w);
+	const maxY = Math.max(0, (host?.d ?? settings.panelH) - dragged.d);
 
 	return {
 		mount,
