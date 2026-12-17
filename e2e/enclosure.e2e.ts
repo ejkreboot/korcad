@@ -27,7 +27,7 @@ test('holds an insert too big for its box, until the deck is sized to it', async
 	await expect(page.getByLabel('Ships in')).toBeVisible();
 
 	await page.getByRole('button', { name: 'Size deck to box' }).click();
-	await expect(page.locator('.status.ok')).toContainText('geometry valid');
+	await expect(page.locator('.status.ok')).toContainText('No problems found');
 	// 15 1/8 in, less 1/8 in each side and the walls' board.
 	await expect(page.getByLabel(/Deck width/)).toHaveValue('14.757');
 	await expect(page.getByRole('button', { name: 'G-code' })).toBeEnabled();
@@ -41,7 +41,7 @@ test('suggests mailers that fit, and turns one into a custom size', async ({ pag
 	const first = page.locator('.suggestions button').first();
 	await first.click();
 	await expect(first).toHaveAttribute('aria-pressed', 'true');
-	await expect(status(page)).toContainText('geometry valid');
+	await expect(status(page)).toContainText('No problems found');
 
 	await page.getByLabel('Ships in').selectOption('custom');
 	await page.getByLabel(/Inside height/).fill('1');
@@ -49,7 +49,7 @@ test('suggests mailers that fit, and turns one into a custom size', async ({ pag
 		/Custom box: the insert is .* in too tall/
 	);
 	await page.getByLabel('Ships in').selectOption('');
-	await expect(status(page)).toContainText('geometry valid');
+	await expect(status(page)).toContainText('No problems found');
 	await expect.poll(async () => (await readPackagingDraft(page))?.enclosure).toBeNull();
 });
 

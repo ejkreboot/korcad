@@ -1,6 +1,7 @@
 import {
 	holdingTabCentres,
 	regularPolygon,
+	shapeCurves,
 	shapeOutline,
 	splitClosedContour
 } from '$lib/core/geometry/outline.js';
@@ -27,6 +28,16 @@ export function entityOutline(entity: FlatPartsEntity): Point[] {
 	}
 }
 
+/** The circles an entity's outline is drawn on, if it has any. */
+function entityCurves(entity: FlatPartsEntity): Pick<DesignPath, 'curves'> {
+	if (entity.shape === 'polygon' || entity.shape === 'path') return {};
+	const curves =
+		entity.shape === 'slot'
+			? shapeCurves('rounded', entity, 0)
+			: shapeCurves(entity.shape, entity, entity.cornerRadius);
+	return curves.length ? { curves } : {};
+}
+
 const owner = (entity: FlatPartsEntity) => ({
 	kind: entity.kind,
 	id: entity.id,
@@ -45,7 +56,8 @@ function holePath(entity: FlatPartsEntity): DesignPath {
 		closed: true,
 		cam: { offsetSide: 'inside', stage: 'interior', chainKey: null },
 		role: entity.shape === 'slot' ? 'slot' : 'hole',
-		owner: owner(entity)
+		owner: owner(entity),
+		...entityCurves(entity)
 	};
 }
 
@@ -71,7 +83,8 @@ function profileGeometry(entity: FlatPartsEntity, view: FlatPartsView): Geometry
 		closed: true,
 		cam: { ...cam, chainKey: null },
 		role: 'profile',
-		owner: owner(entity)
+		owner: owner(entity),
+		...entityCurves(entity)
 	};
 	if (!tabs.length) return { paths: [closedProfile], tabs: [] };
 	if (view.fabricationMode === 'router') {

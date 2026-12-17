@@ -1,4 +1,5 @@
 import { clamp, round } from '$lib/core/units.js';
+import type { Curve } from '$lib/core/design/types.js';
 import { arcPoints, point, type Point } from './primitives.js';
 
 /**
@@ -56,6 +57,22 @@ export function shapeOutline(shape: BasicShape, box: ShapeBox, cornerRadius = 0)
 		point(box.x + box.w, box.y + box.h),
 		point(box.x, box.y + box.h)
 	];
+}
+
+/** The circles a basic shape's curves are drawn on: a true circle's own, or one at each rounded corner. */
+export function shapeCurves(shape: BasicShape, box: ShapeBox, cornerRadius = 0): Curve[] {
+	const { x, y, w, h } = box;
+	if (shape === 'ellipse') {
+		return Math.abs(w - h) < 1e-6 ? [{ center: point(x + w / 2, y + h / 2), radius: w / 2 }] : [];
+	}
+	if (shape !== 'rounded') return [];
+	const radius = Math.min(cornerRadius || Math.min(w, h) / 2, w / 2, h / 2);
+	return [
+		point(x + radius, y + radius),
+		point(x + w - radius, y + radius),
+		point(x + w - radius, y + h - radius),
+		point(x + radius, y + h - radius)
+	].map((center) => ({ center, radius }));
 }
 
 /**

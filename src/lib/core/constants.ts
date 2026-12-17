@@ -5,7 +5,7 @@
 
 export const MM_PER_IN = 25.4;
 
-/** Nominal stock is a 24 in square sheet. Origin is lower-left. */
+/** The stock a new design starts with is a 24 in square sheet. Origin is lower-left. */
 export const SHEET = 24 * MM_PER_IN;
 
 /** Snap increment: a quarter inch. */
@@ -20,6 +20,8 @@ export const PROBE_SETTINGS_KEY = 'korcad-probe-settings';
 export const SURFACE_FILE_KEY = 'korcad-surface-file';
 /** The material preset file last opened or saved, and what it held. */
 export const MATERIAL_FILE_KEY = 'korcad-material-file';
+/** Set once KorCad has been opened in this browser, so that it only introduces itself once. */
+export const VISITED_KEY = 'korcad-visited';
 export const DESIGN_FORMAT = 'korcad-design';
 /**
  * The document version this build writes, and the only one it reads. There are

@@ -28,6 +28,7 @@ const FOLD_ROLE_LABELS: Readonly<Record<string, string>> = {
 };
 
 export function foldRoleLabel(role: string | undefined): string {
+	if (role?.startsWith('template-fold-')) return `Fold of ${role.slice('template-fold-'.length)}`;
 	return (role && FOLD_ROLE_LABELS[role]) || 'Fold line';
 }
 
@@ -71,7 +72,9 @@ export function annotateFoldPaths(
 			foldKey,
 			foldDirection: isFixedFoldPath(path, settings.supports)
 				? 'down'
-				: (settings.foldDirections[foldKey] ?? defaultFoldDirection(path.role)),
+				: (settings.foldDirections[foldKey] ??
+					path.foldDirection ??
+					defaultFoldDirection(path.role)),
 			foldLabel: foldRoleLabel(path.role)
 		};
 	});

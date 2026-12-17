@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { SHEET } from '$lib/core/constants.js';
 	import { packagingActions } from '$lib/features/packaging/actions.js';
 	import type { Corner, DeckAction } from '$lib/features/packaging/manipulation.js';
 	import { supportAssemblyOrigin } from '$lib/features/packaging/mounting.js';
 	import { perimeterBounds } from '$lib/features/packaging/perimeter.js';
-	import { pocketLabels } from '$lib/features/packaging/workspace.js';
+	import { partBounds } from '$lib/features/packaging/parts.js';
+	import { partLabels, pocketLabels } from '$lib/features/packaging/workspace.js';
 	import { pocketSheetId } from '$lib/features/packaging/regions.js';
 	import { riserFlatBounds } from '$lib/features/packaging/supports.js';
 	import type { CanvasLayerProps } from '../index.js';
@@ -39,9 +39,17 @@
 	const sheetSupports = $derived(
 		packaging.supports.filter((support) => support.sheetId === design.activeSheetId)
 	);
+	const sheetParts = $derived(
+		packaging.parts
+			.filter((part) => part.sheetId === design.activeSheetId)
+			.flatMap((part) => {
+				const bounds = partBounds(packaging, part);
+				return bounds ? [{ part, bounds }] : [];
+			})
+	);
 	const trays = $derived(packaging.supports.filter((support) => support.kind === 'tray'));
 	const outer = $derived(perimeterBounds(packaging));
-	const flip = (y: number) => SHEET - y;
+	const flip = (y: number) => design.stock.sheetHeight - y;
 
 	// ---- deck handles ------------------------------------------------------
 
@@ -138,7 +146,8 @@
 						y: bounds.top - 9 - (support.labelOffset?.y ?? 0)
 					};
 				})
-			: [])
+			: []),
+		...(packaging.fabricationMode === 'knife' ? partLabels(design, design.activeSheetId) : [])
 	]);
 </script>
 
@@ -186,6 +195,20 @@
 				class="hit-target"
 				class:selected={support.id === actions.selectedSupportId}
 				data-support={support.id}
+				x={bounds.left}
+				y={bounds.bottom}
+				width={bounds.right - bounds.left}
+				height={bounds.top - bounds.bottom}
+			/>
+		{/each}
+	{/if}
+
+	{#if !drawing && packaging.fabricationMode === 'knife'}
+		{#each sheetParts as { part, bounds } (part.id)}
+			<rect
+				class="hit-target"
+				class:selected={part.id === actions.selectedPartId}
+				data-part={part.id}
 				x={bounds.left}
 				y={bounds.bottom}
 				width={bounds.right - bounds.left}

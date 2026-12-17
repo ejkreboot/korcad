@@ -5,8 +5,10 @@
 	import {
 		applyFadeOpacity,
 		buildScene,
+		createFluteTexture,
 		createPaperTexture,
 		disposeGroup,
+		type BoardTextures,
 		type BuiltScene
 	} from '$lib/viewer/assembly-scene.js';
 	import type { Assembly } from '$lib/core/assembly/model.js';
@@ -34,7 +36,7 @@
 		groups: [],
 		extent: { x: 0, y: 0, z: 0, w: 1, d: 1, h: 1 },
 		dragPlaneZ: 0,
-		finish: 'white'
+		board: { outside: '#ffffff', inside: '#ffffff', edge: '#ffffff', flutes: null }
 	};
 
 	const ui = $derived(workspaceUi(editor.workspace.id).assembly);
@@ -46,10 +48,11 @@
 	 */
 	const assembly = $derived(
 		editor.workspace.assembly?.(editor.design, editor.selection, {
-			enclosureOpen: tools.enclosureOpen
+			enclosureOpen: tools.enclosureOpen,
+			folded: tools.folded
 		}) ?? EMPTY
 	);
-	const enclosed = $derived(assembly.enclosureFinish !== undefined);
+	const enclosed = $derived(assembly.enclosureBoard !== undefined);
 	/** What the camera is framed on, beyond the work itself: a change here frames it again. */
 	const framing = $derived(
 		enclosed ? `${assembly.extent.w} ${assembly.extent.d} ${assembly.extent.h}` : ''
@@ -61,7 +64,9 @@
 		readonly scene: ThreeModule.Scene;
 		readonly camera: ThreeModule.PerspectiveCamera;
 		readonly controls: OrbitControls;
-		readonly paperTexture: ThreeModule.Texture;
+		readonly textures: BoardTextures;
+		/** The light that casts the shadows, kept on whatever is being shown. */
+		readonly key: ThreeModule.DirectionalLight;
 		readonly raycaster: ThreeModule.Raycaster;
 		readonly dragPlane: ThreeModule.Plane;
 	};
@@ -142,12 +147,38 @@
 		render();
 	}
 
+	/**
+	 * Draws the shadow map round what is shown and no more, so that it is fine
+	 * enough not to speckle the faces it falls on, however big the work is.
+	 */
+	function fitShadow(): void {
+		if (!runtime) return;
+		const { key } = runtime;
+		const { x, y, z, w, d, h } = assembly.extent;
+		const radius = Math.max(60, Math.hypot(w, d, h) * 0.62);
+		key.target.position.set(x + w / 2, y + d / 2, z + h / 2);
+		key.position
+			.set(-0.41, -0.48, 0.8)
+			.normalize()
+			.multiplyScalar(radius * 2.5)
+			.add(key.target.position);
+		const { camera } = key.shadow;
+		camera.left = camera.bottom = -radius;
+		camera.right = camera.top = radius;
+		camera.near = radius;
+		camera.far = radius * 4;
+		camera.updateProjectionMatrix();
+		// Clear of a texel's width, or a face in grazing light shades itself.
+		key.shadow.normalBias = ((radius * 2) / key.shadow.mapSize.width) * 3;
+	}
+
 	/** Replaces the whole scene group. Cheap enough that edits need no diffing. */
 	function rebuild(): void {
 		if (!runtime) return;
 		disposeGroup(built?.root ?? null);
-		built = buildScene(assembly, runtime.paperTexture);
+		built = buildScene(assembly, runtime.textures);
 		runtime.scene.add(built.root);
+		fitShadow();
 		applyFadeOpacity(built.fadingObjects, tools.fadeOpacity);
 		applyFadeOpacity(built.enclosureObjects, tools.enclosureOpacity);
 		resize();
@@ -254,17 +285,17 @@
 				const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
 				renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 				renderer.outputColorSpace = THREE.SRGBColorSpace;
-				renderer.toneMapping = THREE.ACESFilmicToneMapping;
+				// Keeps a board the colour it was given, where a filmic curve would shift it.
+				renderer.toneMapping = THREE.NeutralToneMapping;
 				renderer.toneMappingExposure = 1.08;
 				renderer.shadowMap.enabled = true;
 				// PCF does Vogel-disk soft sampling as of three 0.186, which
 				// replaced the removed PCFSoftShadowMap; softness is set per light
 				// through `shadow.radius` below.
 				renderer.shadowMap.type = THREE.PCFShadowMap;
-				renderer.setClearColor(0xe7ebee, 1);
+				renderer.setClearColor(0xe9edf1, 1);
 
 				const scene = new THREE.Scene();
-				scene.fog = new THREE.Fog(0xe7ebee, 1500, 3500);
 				// Z is up, to match the machine and the 2D editor.
 				const camera = new THREE.PerspectiveCamera(31, 1, 0.5, 5000);
 				camera.up.set(0, 0, 1);
@@ -280,22 +311,19 @@
 
 				scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa5ad, 2.15));
 				const key = new THREE.DirectionalLight(0xffffff, 4.2);
-				key.position.set(-360, -420, 700);
 				key.castShadow = true;
 				key.shadow.mapSize.set(2048, 2048);
-				key.shadow.camera.near = 50;
-				key.shadow.camera.far = 1600;
-				key.shadow.camera.left = -650;
-				key.shadow.camera.right = 650;
-				key.shadow.camera.top = 650;
-				key.shadow.camera.bottom = -650;
 				key.shadow.bias = -0.00025;
 				// Board casts a soft contact shadow rather than a hard CAD edge.
 				key.shadow.radius = 3;
-				scene.add(key);
+				scene.add(key, key.target);
 				const fill = new THREE.DirectionalLight(0xdde5ea, 1.35);
 				fill.position.set(500, 280, 340);
 				scene.add(fill);
+
+				const flutes = createFluteTexture();
+				// Edges are mostly seen at a slant, where plain filtering smears the flutes away.
+				flutes.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
 				runtime = {
 					THREE,
@@ -303,7 +331,8 @@
 					scene,
 					camera,
 					controls,
-					paperTexture: createPaperTexture(),
+					textures: { paper: createPaperTexture(), flutes },
+					key,
 					raycaster: new THREE.Raycaster(),
 					dragPlane: new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)
 				};
@@ -335,7 +364,8 @@
 			built = null;
 			if (runtime) {
 				runtime.controls.dispose();
-				runtime.paperTexture.dispose();
+				runtime.textures.paper.dispose();
+				runtime.textures.flutes.dispose();
 				runtime.renderer.dispose();
 				runtime = null;
 			}
@@ -401,6 +431,20 @@
 				{ui?.lidLabel ?? 'Open'}
 			</button>
 		{/if}
+		{#if editor.workspace.capabilities.folding}
+			<label class="fold-control">
+				Folded
+				<input
+					type="range"
+					min="0"
+					max="1"
+					step="0.01"
+					value={tools.folded}
+					aria-valuetext="{Math.round(tools.folded * 100)}%"
+					oninput={(event) => tools.setFolded(Number(event.currentTarget.value))}
+				/>
+			</label>
+		{/if}
 		<button class="button" onclick={fitCamera} disabled={!ready}>Fit view</button>
 	</div>
 
@@ -417,7 +461,7 @@
 	   so the canvas and the overlays below share one box. */
 	.assembly-viewer {
 		padding: 0;
-		background: var(--canvas, #e7ebee);
+		background: var(--canvas);
 	}
 
 	/* Taken out of flow deliberately. A canvas has an intrinsic size from its
@@ -435,20 +479,37 @@
 
 	.viewer-controls {
 		position: absolute;
-		top: 0.75rem;
-		right: 0.75rem;
+		top: 12px;
+		right: 12px;
 		display: flex;
 		flex-wrap: wrap;
 		justify-content: flex-end;
 		/* Never wider than the pane, so a phone-width viewer still shows the model. */
-		max-width: calc(100% - 1.5rem);
-		gap: 0.5rem;
+		max-width: calc(100% - 24px);
+		gap: 6px 12px;
 		align-items: center;
-		padding: 0.35rem 0.5rem;
-		border-radius: var(--radius, 6px);
-		background: color-mix(in srgb, var(--surface, #fff) 88%, transparent);
-		box-shadow: var(--shadow-raised, 0 1px 3px rgb(0 0 0 / 0.2));
-		font-size: 0.8rem;
+		padding: 6px 8px 6px 12px;
+		border-radius: var(--radius-large);
+		background: rgb(255 255 255 / 0.86);
+		box-shadow: 0 1px 2px rgb(20 33 46 / 0.08);
+		color: var(--ink-soft);
+		font-size: 12px;
+		backdrop-filter: blur(10px);
+	}
+
+	.viewer-controls select,
+	.viewer-controls .button {
+		width: auto;
+		min-height: 28px;
+		padding-block: 2px;
+		font-size: 12px;
+	}
+
+	.fold-control input {
+		width: 96px;
+		min-height: 24px;
+		padding: 0;
+		accent-color: var(--accent);
 	}
 
 	.viewer-controls label {
@@ -467,9 +528,10 @@
 		max-width: calc(100% - 1.5rem);
 		margin: 0;
 		padding: 0.3rem 0.55rem;
-		border-radius: var(--radius, 6px);
-		background: color-mix(in srgb, var(--surface, #fff) 88%, transparent);
-		font-size: 0.8rem;
+		border-radius: var(--radius);
+		background: rgb(255 255 255 / 0.86);
+		color: var(--ink-soft);
+		font-size: 12px;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;

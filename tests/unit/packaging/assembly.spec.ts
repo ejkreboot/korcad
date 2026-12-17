@@ -2,16 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { createPocket, supportDefaults } from '$lib/features/packaging/defaults.js';
 import { createDefaultDesign } from '$lib/features/document.js';
 import type { Assembly, AssemblyPart } from '$lib/core/assembly/model.js';
-import { hingedFlangeVertices } from '$lib/core/assembly/model.js';
+import { assemblyBounds, type Point3 } from '$lib/core/assembly/model.js';
+import { place } from '$lib/core/fold/net.js';
 import type { DesignState } from '$lib/core/design/types.js';
 import type { Support } from '$lib/features/packaging/types.js';
 import { view, withMachine, patchDesign, type DesignPatch } from '../../support/designs.js';
-import {
-	buildAssembly,
-	joistAssemblyParts,
-	supportFlangeDescriptors,
-	trayAssemblyProfile
-} from '$lib/features/packaging/assembly.js';
+import { buildAssembly } from '$lib/features/packaging/assembly.js';
+import { foldedRegion, trayAssemblyProfile } from '$lib/features/packaging/regions.js';
 import {
 	deckSurfaceZ,
 	raisedDeckHeight,
@@ -38,7 +35,24 @@ const design = (overrides: DesignPatch = {}): DesignState =>
 const parts = (assembly: Assembly, groupId: string): readonly AssemblyPart[] =>
 	assembly.groups.find((group) => group.id === groupId)?.parts ?? [];
 
-const boxes = (list: readonly AssemblyPart[]) => list.filter((part) => part.form === 'box');
+/** The boards made of panels whose ids match, such as every flange. */
+const boards = (list: readonly AssemblyPart[], id: RegExp) =>
+	list.filter((part) => part.panel !== undefined && id.test(part.panel));
+
+/** Where a board's corners are, in its group. */
+function corners(part: AssemblyPart | undefined): Point3[] {
+	if (part?.form !== 'sheet') throw new Error('Expected a board');
+	const { origin, u, v } = part.frame;
+	return part.outline.map((p) => ({
+		x: origin.x + u.x * p.x + v.x * p.y,
+		y: origin.y + u.y * p.x + v.y * p.y,
+		z: origin.z + u.z * p.x + v.z * p.y
+	}));
+}
+const span = (points: readonly Point3[], axis: 'x' | 'y' | 'z') => [
+	Math.min(...points.map((p) => p[axis])),
+	Math.max(...points.map((p) => p[axis]))
+];
 
 describe('deck height', () => {
 	it('stands the deck on the perimeter wall when the perimeter is folded', () => {
@@ -133,107 +147,150 @@ describe('tray profile', () => {
 });
 
 describe('support flanges', () => {
+	const flange = (support: Support, overrides: DesignPatch = {}) =>
+		boards(
+			parts(buildAssembly(design({ supports: [support], ...overrides })), 'riser:riser-1'),
+			/^flange-bottom$/
+		)[0];
+
 	it('folds a platform flange inward so it can be glued without widening it', () => {
-		const platform = riser({ kind: 'platform', flange: 10 });
-		const flanges = supportFlangeDescriptors(platform, view(design({ supports: [platform] })));
-		const bottom = flanges.find((flange) => flange.side === 'bottom');
-		expect(bottom?.extension).toEqual({ x: 0, y: 10 });
+		const [low, high] = span(corners(flange(riser({ kind: 'platform', flange: 10 }))), 'y');
+		expect(low).toBeCloseTo(0, 6);
+		expect(high).toBeCloseTo(10, 6);
 	});
 
 	// Walls and flanges both fold away from the printed face by default, so the
 	// second fold keeps curling the net and turns the flange under the footprint.
 	it('folds a riser flange inward by default, as the walls fold', () => {
-		const support = riser({ flange: 10 });
-		const flanges = supportFlangeDescriptors(support, view(design({ supports: [support] })));
-		expect(flanges.find((flange) => flange.side === 'bottom')?.extension).toEqual({
-			x: 0,
-			y: 10
-		});
+		expect(span(corners(flange(riser({ flange: 10 }))), 'y')[1]).toBeCloseTo(10, 6);
 	});
 
 	it('folds a riser flange outward when it folds against the walls', () => {
-		const support = riser({ flange: 10 });
-		const settings = view(
-			design({
-				supports: [support],
-				foldDirections: { 'riser:riser-1:riser-bottom-flange-fold': 'up' }
-			})
-		);
-		expect(
-			supportFlangeDescriptors(support, settings).find((flange) => flange.side === 'bottom')
-				?.extension
-		).toEqual({ x: 0, y: -10 });
+		const out = flange(riser({ flange: 10 }), {
+			foldDirections: { 'riser:riser-1:riser-bottom-flange-fold': 'up' }
+		});
+		expect(span(corners(out), 'y')[0]).toBeCloseTo(-10, 6);
 	});
 
-	it('describes one flange per side', () => {
-		const support = riser({ flange: 10 });
-		expect(
-			supportFlangeDescriptors(support, view(design({ supports: [support] }))).map((f) => f.side)
-		).toEqual(['bottom', 'top', 'left', 'right']);
+	it('lies on what the support stands on, not through it', () => {
+		const assembly = buildAssembly(design({ supports: [riser({ flange: 10 })], material: 4 }));
+		const group = assembly.groups.find((item) => item.id === 'riser:riser-1')!;
+		const board = { ...group, parts: boards(group.parts, /./) };
+		expect(assemblyBounds([board])!.min.z).toBeCloseTo(assembly.dragPlaneZ, 6);
 	});
 });
 
-describe('hinged flange vertices', () => {
-	it('extends from the hinge and insets the free edge by the chamfer', () => {
-		const vertices = hingedFlangeVertices({ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 10 }, 5, 3);
-		expect(vertices).toEqual([
-			{ x: 0, y: 0, z: 3 },
-			{ x: 100, y: 0, z: 3 },
-			{ x: 95, y: 10, z: 3 },
-			{ x: 5, y: 10, z: 3 }
-		]);
+describe('a rolled joist edge', () => {
+	const joist = (patch: DesignPatch = {}) =>
+		design({
+			perimeterType: 'joist',
+			joistAxis: 'vertical',
+			joistFolds: 5,
+			joistHeight: 20,
+			joistDepth: 12,
+			joistLockWidth: 60,
+			...patch
+		});
+	const left = (source: DesignState) => boards(parts(buildAssembly(source), 'deck'), /^joist-left/);
+
+	it('is on the two sides that carry it', () => {
+		const deck = parts(buildAssembly(joist()), 'deck');
+		expect(boards(deck, /^joist-right/)).toHaveLength(5);
+		expect(boards(deck, /^joist-(top|bottom)/)).toEqual([]);
 	});
 
-	it('never insets past the middle of a short hinge', () => {
-		const vertices = hingedFlangeVertices({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 5 }, 40, 0);
-		expect(vertices[2]?.x).toBe(5);
-		expect(vertices[3]?.x).toBe(5);
+	it('has a panel per fold, up to the locking return', () => {
+		expect(left(joist()).map((part) => part.panel)).toEqual([
+			'joist-left-1',
+			'joist-left-2',
+			'joist-left-3',
+			'joist-left-4',
+			'joist-left-lock'
+		]);
+		expect(left(joist({ joistFolds: 2 }))).toHaveLength(2);
+	});
+
+	it('rolls into a closed box under the deck', () => {
+		const [outer, floor, inner, closing] = left(joist()).map(corners);
+		expect(span(outer!, 'z')[0]).toBeCloseTo(0, 6);
+		expect(span(outer!, 'z')[1]).toBeCloseTo(20, 6);
+		expect(span(floor!, 'x')[1]).toBeCloseTo(12, 6);
+		expect(span(inner!, 'x')[0]).toBeCloseTo(12, 6);
+		expect(span(inner!, 'z')[1]).toBeCloseTo(20, 6);
+		expect(span(closing!, 'x')[0]).toBeCloseTo(0, 6);
+		// Flat against the underside, its board below the deck's.
+		expect(span(closing!, 'z')[1]).toBeLessThan(20);
+	});
+
+	it('is not there on a routed design, which is cut rather than folded', () => {
+		expect(left(withMachine(joist(), { fabricationMode: 'router' }))).toEqual([]);
 	});
 });
 
-describe('joist parts', () => {
-	const joist = design({
-		perimeterType: 'joist',
-		joistAxis: 'vertical',
-		joistFolds: 5,
-		joistHeight: 20,
-		joistDepth: 12,
-		joistLockWidth: 60
+describe('folding', () => {
+	it('carries every panel without stretching it, however far it is folded', () => {
+		const tray = riser({
+			kind: 'tray',
+			taper: 8,
+			overlap: 6,
+			mount: { anchor: 'deck-underside', offset: 0 }
+		});
+		const source = view(design({ supports: [tray], perimeterType: 'joist' }));
+		for (const ref of [{ kind: 'deck' }, { kind: 'support', supportId: 'riser-1' }] as const) {
+			for (const progress of [0, 0.3, 1]) {
+				const { panels, transforms } = foldedRegion(source, ref, progress);
+				for (const panel of panels) {
+					const to = transforms.get(panel.id)!;
+					panel.outline.forEach((p, index) => {
+						const q = panel.outline[(index + 1) % panel.outline.length]!;
+						const [a, b] = [place(to, p), place(to, q)];
+						expect(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z)).toBeCloseTo(
+							Math.hypot(q.x - p.x, q.y - p.y),
+							6
+						);
+					});
+				}
+			}
+		}
 	});
 
-	it('rolls a joist edge on the two sides that carry it', () => {
-		const sides = new Set(joistAssemblyParts(view(joist)).map((part) => part.side));
-		expect([...sides].sort()).toEqual(['left', 'right']);
+	it('is flat at nothing, with every outside face up', () => {
+		const flat = buildAssembly(design({ perimeterType: 'folded' }), null, 0);
+		for (const part of parts(flat, 'deck')) expect(part.facing.z).toBeCloseTo(1, 9);
+		const { min, max } = assemblyBounds(flat.groups)!;
+		// The whole blank, laid out: 18 in of deck with 2 in of wall and flange either side.
+		expect(max.x - min.x).toBeCloseTo(22 * 25.4, 4);
 	});
 
-	it('emits one block per fold, up to the locking return', () => {
-		const left = joistAssemblyParts(view(joist)).filter((part) => part.side === 'left');
-		expect(left.map((part) => part.kind)).toEqual([
-			'outer-wall',
-			'bottom',
-			'inner-wall',
-			'closing-panel',
-			'locking-return'
+	it('meets a tray’s walls at a mouth as wide as its opening is made for', () => {
+		const tray = riser({
+			kind: 'tray',
+			h: 25,
+			overlap: 6,
+			taper: 8,
+			mount: { anchor: 'deck-underside', offset: 0 }
+		});
+		const source = design({ supports: [tray] });
+		const { mouth, topZ } = trayAssemblyProfile(tray, view(source));
+		const walls = boards(parts(buildAssembly(source), 'riser:riser-1'), /^wall-/).flatMap(corners);
+		expect(span(walls, 'x')).toEqual([
+			expect.closeTo(mouth.left, 6),
+			expect.closeTo(mouth.right, 6)
 		]);
+		expect(span(walls, 'z')[1]).toBeCloseTo(topZ, 6);
 	});
 
-	it('stops emitting blocks at the configured fold count', () => {
-		const two = joistAssemblyParts(view(patchDesign(joist, { joistFolds: 2 })));
-		expect(two.filter((part) => part.side === 'left').map((part) => part.kind)).toEqual([
-			'outer-wall',
-			'bottom'
-		]);
-	});
-
-	it('emits nothing for a routed design, which is cut rather than folded', () => {
-		expect(joistAssemblyParts(view(withMachine(joist, { fabricationMode: 'router' })))).toEqual([]);
+	it('stands at its drawn size whatever the blank is cut short by', () => {
+		const height = (patch: DesignPatch) =>
+			assemblyBounds(buildAssembly(design({ perimeterType: 'folded', ...patch })).groups)!.max.z;
+		expect(height({ foldCompensation: 'manual', foldDeduction: 3 })).toBeCloseTo(height({}), 6);
 	});
 });
 
 describe('buildAssembly', () => {
 	it('always emits one deck panel, extruded to the material thickness', () => {
 		const assembly = buildAssembly(design({ material: 2.5 }));
-		const deck = parts(assembly, 'deck').filter((part) => part.form === 'plate');
+		const deck = parts(assembly, 'deck').filter((part) => part.material === 'plate');
 		expect(deck).toHaveLength(1);
 		expect(deck[0]).toMatchObject({ thickness: 2.5, fades: true, material: 'plate' });
 	});
@@ -241,9 +298,9 @@ describe('buildAssembly', () => {
 	it('punches every pocket through the deck, in deck-local coordinates', () => {
 		const pocket = createPocket({ id: 'p1', name: 'Pocket', x: 60, y: 70, w: 40, h: 30 });
 		const assembly = buildAssembly(design({ deckX: 50, deckY: 50, pockets: [pocket] }));
-		const deck = parts(assembly, 'deck').find((part) => part.form === 'plate');
-		expect(deck?.form === 'plate' && deck.holes).toHaveLength(1);
-		const hole = deck?.form === 'plate' ? (deck.holes[0] ?? []) : [];
+		const deck = parts(assembly, 'deck').find((part) => part.material === 'plate');
+		expect(deck?.form === 'sheet' && deck.holes).toHaveLength(1);
+		const hole = deck?.form === 'sheet' ? (deck.holes[0] ?? []) : [];
 		// The pocket sits 10mm inside the deck origin on both axes.
 		expect(Math.min(...hole.map((p) => p.x))).toBeCloseTo(10, 6);
 		expect(Math.min(...hole.map((p) => p.y))).toBeCloseTo(20, 6);
@@ -252,8 +309,8 @@ describe('buildAssembly', () => {
 	it('punches a tray opening through the deck', () => {
 		const tray = riser({ kind: 'tray', assemblyX: 30, assemblyY: 20 });
 		const assembly = buildAssembly(design({ supports: [tray] }));
-		const deck = parts(assembly, 'deck').find((part) => part.form === 'plate');
-		expect(deck?.form === 'plate' && deck.holes).toHaveLength(1);
+		const deck = parts(assembly, 'deck').find((part) => part.material === 'plate');
+		expect(deck?.form === 'sheet' && deck.holes).toHaveLength(1);
 	});
 
 	it('folds a wall and a flange out of each enabled pocket side', () => {
@@ -268,13 +325,19 @@ describe('buildAssembly', () => {
 			flangeEnabled: true,
 			sides: { top: true, right: false, bottom: true, left: false }
 		});
-		const deckParts = parts(buildAssembly(design({ pockets: [pocket] })), 'deck');
-		expect(
-			deckParts.filter((part) => part.form === 'wall' && part.material === 'recess')
-		).toHaveLength(2);
-		expect(
-			deckParts.filter((part) => part.form === 'panel' && part.material === 'recess')
-		).toHaveLength(2);
+		const flaps = parts(buildAssembly(design({ pockets: [pocket] })), 'deck').filter(
+			(part) => part.material === 'recess'
+		);
+		expect(flaps.map((part) => part.panel)).toEqual([
+			'panel/p1/top',
+			'panel/p1/top/flange',
+			'panel/p1/bottom',
+			'panel/p1/bottom/flange'
+		]);
+		// Both folds go the same way, so a flange is rolled on under the deck, out of the opening.
+		const deckLocal = 60 + 60 - 76.2;
+		expect(span(corners(flaps[1]), 'y')[0]).toBeCloseTo(deckLocal, 6);
+		expect(span(corners(flaps[1]), 'y')[1]).toBeCloseTo(deckLocal + 8, 6);
 	});
 
 	it('omits pocket walls in router mode, where openings are cut not folded', () => {
@@ -290,7 +353,7 @@ describe('buildAssembly', () => {
 		const routed = buildAssembly(
 			withMachine(design({ pockets: [pocket] }), { fabricationMode: 'router' })
 		);
-		expect(parts(routed, 'deck').filter((part) => part.form === 'wall')).toEqual([]);
+		expect(parts(routed, 'deck').filter((part) => part.material === 'recess')).toEqual([]);
 	});
 
 	it('marks every part of the deck piece as deck geometry, and no support part', () => {
@@ -339,25 +402,29 @@ describe('buildAssembly', () => {
 	it('closes a riser with four walls, a top panel, and four corner tabs', () => {
 		const support = riser({ bottomFlange: false });
 		const group = parts(buildAssembly(design({ supports: [support] })), 'riser:riser-1');
-		expect(boxes(group)).toHaveLength(5);
-		expect(group.filter((part) => part.form === 'panel')).toHaveLength(4);
+		expect(boards(group, /^(panel|wall-)/)).toHaveLength(5);
+		expect(boards(group, /^tab-/)).toHaveLength(4);
+		expect(boards(group, /^flange-/)).toHaveLength(0);
 		expect(group.filter((part) => part.form === 'footprint')).toHaveLength(1);
 	});
 
 	it('adds a bottom flange panel per side when the riser has one', () => {
 		const support = riser({ bottomFlange: true, flange: 10 });
 		const group = parts(buildAssembly(design({ supports: [support] })), 'riser:riser-1');
-		// Four corner tabs plus four flanges.
-		expect(group.filter((part) => part.form === 'panel')).toHaveLength(8);
+		expect(boards(group, /^flange-/)).toHaveLength(4);
 	});
 
 	it('leaves the open side of a tray without a wall', () => {
 		const tray = riser({ kind: 'tray', openSide: 'left', flange: 0 });
 		const group = parts(buildAssembly(design({ supports: [tray] })), 'riser:riser-1');
-		expect(group.filter((part) => part.form === 'wall')).toHaveLength(3);
+		expect(boards(group, /^wall-/).map((part) => part.panel)).toEqual([
+			'wall-bottom',
+			'wall-right',
+			'wall-top'
+		]);
 	});
 
-	it('splits a tray flange around a finger pull', () => {
+	it('cuts a tray’s finger pull through the wall and flange that carry it', () => {
 		const tray = riser({
 			kind: 'tray',
 			flange: 10,
@@ -367,30 +434,19 @@ describe('buildAssembly', () => {
 			pulls: { top: false, right: false, bottom: true, left: false }
 		});
 		const group = parts(buildAssembly(design({ supports: [tray] })), 'riser:riser-1');
-		// Three plain flanges, plus two segments either side of the pull.
-		expect(group.filter((part) => part.form === 'panel')).toHaveLength(5);
+		// Three whole flanges, plus two pieces either side of the pull.
+		expect(boards(group, /^flange-/)).toHaveLength(5);
+		const outline = (id: RegExp) => corners(boards(group, id)[0]).length;
+		expect(outline(/^wall-bottom$/)).toBeGreaterThan(8);
+		expect(outline(/^wall-top$/)).toBe(4);
 	});
 
-	it('notches the tray wall that carries a finger pull', () => {
-		const tray = riser({
-			kind: 'tray',
-			openSide: 'none',
-			pullDiameter: 30,
-			overlap: 6,
-			pulls: { top: false, right: false, bottom: true, left: false }
-		});
-		const walls = parts(buildAssembly(design({ supports: [tray] })), 'riser:riser-1').filter(
-			(part) => part.form === 'wall'
-		);
-		expect(walls.filter((part) => part.form === 'wall' && part.notch)).toHaveLength(1);
-	});
-
-	it('reports the extent, drag plane, and finish the viewer needs', () => {
+	it('reports the extent, drag plane, and board the viewer needs', () => {
 		const source = design({
 			perimeterType: 'folded',
 			perimeterWall: 40,
 			material: 2,
-			boardFinish: 'kraft'
+			board: { type: 'e-flute', outside: '#ffffff', inside: '#b99b70' }
 		});
 		const assembly = buildAssembly(source);
 		// The deck underside stands on the 40 mm wall, and supports slide across its top face.
@@ -403,7 +459,11 @@ describe('buildAssembly', () => {
 			h: 42
 		});
 		expect(assembly.dragPlaneZ).toBe(42);
-		expect(assembly.finish).toBe('kraft');
+		expect(assembly.board).toMatchObject({
+			outside: '#ffffff',
+			inside: '#b99b70',
+			flutes: { axis: 'y', layers: 1 }
+		});
 	});
 
 	it('does not mutate the design it describes', () => {

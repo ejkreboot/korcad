@@ -7,15 +7,20 @@ import {
 	pocketDefaults,
 	supportDefaults
 } from './defaults.js';
+import { BOARD_TYPE_IDS, boardColor, DEFAULT_BOARD } from './boards.js';
 import type {
+	Board,
 	Enclosure,
 	PackagingData,
 	Pocket,
 	PocketPurpose,
+	Product,
 	RegionRef,
 	Support,
-	SupportMount
+	SupportMount,
+	TemplatePart
 } from './types.js';
+import { readTemplate, TEMPLATES, type Template } from './templates.js';
 
 /** Reads the packaging workspace out of an untrusted saved document. */
 
@@ -76,6 +81,8 @@ function pocketsAndGroups(
 	savedPockets: unknown,
 	savedGroups: unknown,
 	supports: readonly Support[],
+	parts: readonly TemplatePart[],
+	products: readonly Product[],
 	sheetIds: ReadonlySet<string>
 ): Pick<PackagingData, 'pockets' | 'pocketGroups'> {
 	// An opening cut into a support or sheet the file does not have has nothing to be cut from.
@@ -84,15 +91,25 @@ function pocketsAndGroups(
 			host.kind === 'deck' ||
 			(host.kind === 'support'
 				? supports.some((support) => support.id === host.supportId)
-				: sheetIds.has(host.sheetId))
+				: host.kind === 'part'
+					? parts.some((part) => part.id === host.partId)
+					: sheetIds.has(host.sheetId))
 	);
 	const memberOf = new Set(pockets.flatMap((pocket) => pocket.groupId ?? []));
 	const pocketGroups = normalizeGroups(savedGroups, memberOf, new Set());
 	const kept = new Set(pocketGroups.map((group) => group.id));
 	return {
-		pockets: pockets.map((pocket) =>
-			pocket.groupId && !kept.has(pocket.groupId) ? { ...pocket, groupId: null } : pocket
-		),
+		pockets: pockets.map((pocket) => {
+			const grouped = pocket.groupId === null || kept.has(pocket.groupId);
+			const held = products.some((product) => product.id === pocket.productId);
+			return grouped && (held || pocket.productId === null)
+				? pocket
+				: {
+						...pocket,
+						groupId: grouped ? pocket.groupId : null,
+						productId: held ? pocket.productId : null
+					};
+		}),
 		pocketGroups
 	};
 }
@@ -100,6 +117,9 @@ function pocketsAndGroups(
 function regionRef(value: unknown): RegionRef {
 	if (isRecord(value) && value.kind === 'support' && typeof value.supportId === 'string') {
 		return { kind: 'support', supportId: value.supportId };
+	}
+	if (isRecord(value) && value.kind === 'part' && typeof value.partId === 'string') {
+		return { kind: 'part', partId: value.partId };
 	}
 	if (isRecord(value) && value.kind === 'stock' && typeof value.sheetId === 'string') {
 		return { kind: 'stock', sheetId: value.sheetId };
@@ -140,6 +160,7 @@ function normalizePocket(value: unknown, index: number): Pocket {
 		cornerRadius: finite(source.cornerRadius) ? source.cornerRadius : base.cornerRadius,
 		profile: profile(source.profile),
 		groupId: groupIdOf(source.groupId),
+		productId: groupIdOf(source.productId),
 		...labelOffset(source.labelOffset)
 	};
 }
@@ -207,6 +228,77 @@ function normalizeSupport(value: unknown, index: number, deckSheetId: string): S
 	};
 }
 
+function normalizeBoard(value: unknown): Board {
+	const source = isRecord(value) ? value : {};
+	return {
+		type: BOARD_TYPE_IDS.find((id) => id === source.type) ?? DEFAULT_BOARD.type,
+		outside: boardColor(source.outside) ?? DEFAULT_BOARD.outside,
+		inside: boardColor(source.inside) ?? DEFAULT_BOARD.inside
+	};
+}
+
+/** Reads what is packed. A product with no size holds nothing open, so it goes. */
+function normalizeProducts(value: unknown): Product[] {
+	const seen = new Set<string>();
+	return (Array.isArray(value) ? value : []).flatMap((entry, index): Product[] => {
+		if (!isRecord(entry)) return [];
+		const { length, width, height } = entry;
+		const id = typeof entry.id === 'string' && entry.id ? entry.id : `product-${index + 1}`;
+		if (!finite(length) || !finite(width) || !finite(height) || seen.has(id)) return [];
+		seen.add(id);
+		return [
+			{
+				id,
+				name: typeof entry.name === 'string' ? entry.name : `Product ${index + 1}`,
+				length,
+				width,
+				height,
+				ease: finite(entry.ease) ? entry.ease : 0
+			}
+		];
+	});
+}
+
+/** Templates are read as strictly as a template file is, since a part is cut from one. */
+const normalizeTemplates = (value: unknown): Template[] =>
+	Array.isArray(value) ? value.map(readTemplate) : [];
+
+/** Reads the parts made from templates. One whose template is not known cannot be cut, so it goes. */
+function normalizeParts(
+	value: unknown,
+	templates: readonly Template[],
+	deckSheetId: string
+): TemplatePart[] {
+	const known = [...templates, ...TEMPLATES];
+	const seen = new Set<string>();
+	return (Array.isArray(value) ? value : []).flatMap((entry, index): TemplatePart[] => {
+		const source = isRecord(entry) ? entry : {};
+		const template = known.find((item) => item.id === source.templateId);
+		const id = typeof source.id === 'string' && source.id ? source.id : `part-${index + 1}`;
+		if (!template || seen.has(id)) return [];
+		seen.add(id);
+		const sizes = isRecord(source.values) ? source.values : {};
+		return [
+			{
+				id,
+				name: typeof source.name === 'string' ? source.name : template.name,
+				templateId: template.id,
+				values: Object.fromEntries(
+					template.parameters.map(({ key, value: size }) => {
+						const saved = sizes[key];
+						return [key, finite(saved) ? saved : size];
+					})
+				),
+				sheetId: typeof source.sheetId === 'string' ? source.sheetId : deckSheetId,
+				flatX: finite(source.flatX) ? source.flatX : 0,
+				flatY: finite(source.flatY) ? source.flatY : 0,
+				turned: source.turned === true,
+				...labelOffset(source.labelOffset)
+			}
+		];
+	});
+}
+
 /** Reads the box. One without its three dimensions is no box at all. */
 function normalizeEnclosure(value: unknown): Enclosure | null {
 	if (!isRecord(value)) return null;
@@ -256,6 +348,9 @@ export function normalizePackaging(raw: unknown, document: DesignState): DesignS
 	const supports = Array.isArray(saved.supports)
 		? saved.supports.map((support, index) => normalizeSupport(support, index, deckSheetId))
 		: [];
+	const templates = normalizeTemplates(saved.templates);
+	const parts = normalizeParts(saved.parts, templates, deckSheetId);
+	const products = normalizeProducts(saved.products);
 	const packaging: PackagingData = {
 		deckSheetId,
 		deckX: number('deckX', defaults.deckX),
@@ -290,10 +385,16 @@ export function normalizePackaging(raw: unknown, document: DesignState): DesignS
 			saved.pockets,
 			saved.pocketGroups,
 			supports,
+			parts,
+			products,
 			new Set([deckSheetId, ...document.sheets.map((sheet) => sheet.id)])
 		),
 		supports,
-		enclosure: normalizeEnclosure(saved.enclosure)
+		enclosure: normalizeEnclosure(saved.enclosure),
+		board: normalizeBoard(saved.board),
+		products,
+		parts,
+		templates
 	};
 
 	const sheets = document.sheets.some((sheet) => sheet.id === deckSheetId)

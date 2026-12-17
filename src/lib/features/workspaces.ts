@@ -35,10 +35,11 @@ export type ToolPreset = {
 	readonly description: string;
 	readonly icon: IconName;
 	/**
-	 * How the preset is drawn: dragged out as a box (the default), or clicked
-	 * out as an outline, one vertex at a time, and closed on its first vertex.
+	 * How the preset is drawn: dragged out as a box (the default), clicked out
+	 * as an outline, one vertex at a time, and closed on its first vertex, or
+	 * not drawn at all but placed whole by `Workspace.place`.
 	 */
-	readonly gesture?: 'box' | 'outline';
+	readonly gesture?: 'box' | 'outline' | 'place';
 };
 
 /** A toolbar drawing tool: a menu of presets, each drawn as a box or an outline on the sheet. */
@@ -93,6 +94,8 @@ export type WorkspaceMaterial = {
 export type AssemblyView = {
 	/** Whether an enclosure around the work stands open. */
 	readonly enclosureOpen: boolean;
+	/** How far the work is folded up, from 0, flat, to 1, made. */
+	readonly folded: number;
 };
 
 /** Behaviour a workspace has or lacks outright; absent features are hidden, not disabled. */
@@ -119,6 +122,11 @@ export type Workspace<Id extends WorkspaceId = WorkspaceId> = WorkspaceReader & 
 	readonly fabricationMode: FabricationMode;
 	readonly tools: readonly WorkspaceTool[];
 	readonly imports: readonly WorkspaceImport[];
+	/** Adds a preset that is placed rather than drawn; `null` when there is no such preset. */
+	place?(
+		design: DesignState,
+		presetId: string
+	): { design: DesignState; selection: Selection; notice: string } | null;
 	/** Settings of this workspace's that a material preset carries, when it has any. */
 	readonly material?: WorkspaceMaterial;
 	/** The name a sheet added in this workspace gets. */

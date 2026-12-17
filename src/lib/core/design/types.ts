@@ -8,7 +8,6 @@ export type ScoreTool = 'knife' | 'crease';
 export type FoldDirection = 'up' | 'down';
 export type ToolpathOrder = 'optimized' | 'design';
 export type GrainDirection = 'x' | 'y' | 'unknown';
-export type BoardFinish = 'kraft' | 'white' | 'printed';
 export type Side = 'top' | 'right' | 'bottom' | 'left';
 
 export type SideFlags = { readonly [K in Side]: boolean };
@@ -45,6 +44,9 @@ export type CamIntent = {
 	readonly chainKey: string | null;
 };
 
+/** A circle that a curve of a path truly lies on, where its points are only samples of it. */
+export type Curve = { readonly center: Point; readonly radius: number };
+
 /**
  * The path contract shared by geometry, CAM, and export. Points are always in
  * millimeters with the origin at the lower-left of the stock sheet.
@@ -73,6 +75,11 @@ export type DesignPath = {
 	 * tabs as gaps between open runs instead and does not carry these.
 	 */
 	readonly holdingTabs?: readonly Point[];
+	/**
+	 * The circles this path's curves are drawn on. A curve with none, such as an
+	 * ellipse or an imported outline, is cut as the chords it is drawn with.
+	 */
+	readonly curves?: readonly Curve[];
 	readonly sheetId?: string;
 	readonly bladeOffset?: number;
 	readonly overcut?: number;
@@ -155,6 +162,8 @@ export type MachineSettings = {
 	readonly cornerStep: number;
 	readonly bitWidth: number;
 	readonly spindleSpeed: number;
+	/** Whether a router cuts circular curves as arcs (G2, G3) rather than short lines. */
+	readonly arcMoves: boolean;
 };
 
 /**
@@ -167,6 +176,9 @@ export type MachineProfile = MachineSettings & {
 	readonly name: string;
 };
 
+/** How big the stock is, which is all most geometry needs to know of it. */
+export type SheetSize = Pick<StockSettings, 'sheetWidth' | 'sheetHeight'>;
+
 /**
  * The stock every sheet is cut from, and how the operator measures it. Shared
  * by every workspace: a Flat Parts sheet and a packaging deck are both sheets of
@@ -176,8 +188,10 @@ export type StockSettings = {
 	readonly units: Units;
 	/** Board thickness in millimeters. */
 	readonly material: number;
-	readonly boardFinish: BoardFinish;
 	readonly grainDirection: GrainDirection;
+	/** The sheet every program is cut from, in millimeters, its origin at the lower left. */
+	readonly sheetWidth: number;
+	readonly sheetHeight: number;
 	/** Narrowest strip of board left between two cuts before it is flagged. */
 	readonly minimumWeb: number;
 	/** Holding tabs left in a release cut. */

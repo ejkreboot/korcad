@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { SHEET } from '$lib/core/constants.js';
 	import { display } from '$lib/core/units.js';
 	import { generateGcode } from '$lib/core/cam/gcode.js';
 	import { applySurfaceMap } from '$lib/core/cam/surface.js';
@@ -74,8 +73,9 @@
 	 */
 	const LAYER_TYPES: readonly MoveType[] = ['travel', 'score-up', 'score-down', 'cut'];
 
+	const height = $derived(design.stock.sheetHeight);
 	const segment = (move: { a: SimulationPoint; b: SimulationPoint }) =>
-		`M${move.a.x} ${SHEET - move.a.y}L${move.b.x} ${SHEET - move.b.y}`;
+		`M${move.a.x} ${height - move.a.y}L${move.b.x} ${height - move.b.y}`;
 
 	/**
 	 * The whole programmed path, drawn faintly underneath the trail. One path
@@ -228,11 +228,11 @@
 
 	<svg
 		class="sim-canvas"
-		viewBox="-15 -15 {SHEET + 30} {SHEET + 30}"
+		viewBox="-15 -15 {design.stock.sheetWidth + 30} {height + 30}"
 		role="img"
 		aria-label="Compensated cutting head path"
 	>
-		<rect x="0" y="0" width={SHEET} height={SHEET} class="sim-sheet" />
+		<rect x="0" y="0" width={design.stock.sheetWidth} {height} class="sim-sheet" />
 		{#each layers as layer (layer.type)}
 			<path d={layer.d} class="sim-layer {layer.type}" />
 		{/each}
@@ -241,7 +241,7 @@
 			<circle
 				class="sim-head {frame.move.type}"
 				cx={frame.position.x}
-				cy={SHEET - frame.position.y}
+				cy={height - frame.position.y}
 				r="7"
 			/>
 		{/if}
@@ -298,15 +298,16 @@
 		width: min(92vw, 760px);
 		max-height: 92vh;
 		overflow: auto;
-		padding: 18px;
-		border: 1px solid var(--line);
-		border-radius: 10px;
+		padding: 22px 24px;
+		border: 0;
+		border-radius: 16px;
+		box-shadow: 0 24px 80px rgb(20 33 46 / 0.35);
 		background: var(--surface);
 		color: inherit;
 	}
 
 	.simulation::backdrop {
-		background: rgb(16 22 28 / 0.55);
+		background: rgb(20 33 46 / 0.42);
 	}
 
 	.sim-head {
@@ -358,8 +359,8 @@
 	}
 
 	.sim-phase.active {
-		border-color: var(--accent, #2474a6);
-		background: color-mix(in srgb, var(--accent, #2474a6) 10%, transparent);
+		border-color: var(--accent);
+		background: color-mix(in srgb, var(--accent) 10%, transparent);
 	}
 
 	.sim-phase-index {
@@ -394,12 +395,12 @@
 		height: auto;
 		max-height: 52vh;
 		border-radius: 8px;
-		background: var(--canvas, #fafaf7);
+		background: var(--canvas);
 	}
 
 	.sim-sheet {
-		fill: #fafaf7;
-		stroke: #cdd5dc;
+		fill: var(--surface);
+		stroke: var(--line-strong);
 		stroke-width: 1;
 	}
 
@@ -411,13 +412,13 @@
 	}
 
 	.sim-layer.cut {
-		stroke: #d44a36;
+		stroke: var(--cut);
 	}
 	.sim-layer.score-down {
-		stroke: #2474a6;
+		stroke: var(--score-down);
 	}
 	.sim-layer.score-up {
-		stroke: #84527d;
+		stroke: var(--score-up);
 	}
 	.sim-layer.travel {
 		stroke: #adb5bd;
@@ -426,19 +427,19 @@
 
 	.sim-trail {
 		fill: none;
-		stroke: #263d4c;
+		stroke: var(--primary);
 		stroke-width: 2.4;
 		stroke-linecap: round;
 	}
 
 	.sim-head.cut {
-		fill: #d44a36;
+		fill: var(--cut);
 	}
 	.sim-head.score-down {
-		fill: #2474a6;
+		fill: var(--score-down);
 	}
 	.sim-head.score-up {
-		fill: #84527d;
+		fill: var(--score-up);
 	}
 	.sim-head.travel,
 	.sim-head.dwell {
@@ -473,7 +474,7 @@
 	.sim-readout {
 		display: block;
 		margin-top: 10px;
-		font-family: var(--mono, ui-monospace, monospace);
+		font-variant-numeric: tabular-nums;
 		font-size: 0.78rem;
 	}
 
@@ -496,13 +497,13 @@
 	}
 
 	.sim-legend .cut {
-		color: #d44a36;
+		color: var(--cut);
 	}
 	.sim-legend .score-down {
-		color: #2474a6;
+		color: var(--score-down);
 	}
 	.sim-legend .score-up {
-		color: #84527d;
+		color: var(--score-up);
 	}
 	.sim-legend .travel {
 		color: #8d959d;

@@ -4,12 +4,10 @@ import type {
 	AssemblyGroup,
 	AssemblyMaterial,
 	AssemblyPart,
+	BoardLook,
 	BoxPart,
-	PlatePart,
 	FootprintPart,
-	PanelPart,
-	SheetPart,
-	WallPart
+	SheetPart
 } from '$lib/core/assembly/model.js';
 
 /**
@@ -25,18 +23,24 @@ const MIN_EXTENT = 0.5;
 const EDGE_THRESHOLD = 28;
 const PLACEMENT_GREEN = 0x267151;
 
-const BOARD: Record<AssemblyMaterial, { color: number; roughness: number }> = {
-	plate: { color: 0xd8dad8, roughness: 0.94 },
-	wall: { color: 0xc7cac7, roughness: 0.96 },
-	recess: { color: 0xb9bcba, roughness: 0.97 },
-	part: { color: 0xd0d3d0, roughness: 0.9 },
-	enclosure: { color: 0xe6e8e6, roughness: 0.92 }
+/**
+ * How much of its colour each role of part keeps. The differences are slight,
+ * enough to tell one board from another of the same colour where they meet.
+ */
+const SHADE: Record<AssemblyMaterial, number> = {
+	plate: 1,
+	wall: 0.96,
+	recess: 0.92,
+	part: 0.98,
+	enclosure: 1,
+	product: 1
 };
-const SELECTED_PART = { color: 0xbfc4c0, roughness: 0.86 };
-/** Kraft board reads as one brown regardless of which part it was cut from. */
-const KRAFT = 0xb99b70;
-/** A kraft box is drawn a shade darker than kraft work, so the two read apart. */
-const KRAFT_ENCLOSURE = 0x9c7d53;
+/** What is packed, told at a glance from any board around it. */
+const PRODUCT = 0x5d7f95;
+/** A selected part is drawn a little darker, on top of its green placement pad. */
+const SELECTED_SHADE = 0.88;
+/** Millimetres of board covered by one repeat of the paper texture's three tiles. */
+const PAPER_SCALE = 60;
 
 /**
  * A deterministic grey-noise tile used as a bump map, so board faces catch the
@@ -52,7 +56,8 @@ export function createPaperTexture(): THREE.CanvasTexture {
 		let seed = 19;
 		for (let i = 0; i < pixels.data.length; i += 4) {
 			seed = (seed * 1664525 + 1013904223) >>> 0;
-			const value = 180 + (seed % 65);
+			// The generator's low bits repeat every few pixels, which would draw a grid.
+			const value = 180 + ((seed >>> 16) % 65);
 			pixels.data.set([value, value, value, 255], i);
 		}
 		context.putImageData(pixels, 0, 0);
@@ -64,38 +69,185 @@ export function createPaperTexture(): THREE.CanvasTexture {
 }
 
 /**
+ * One corrugation seen end on, drawn in greys that the edge's own colour is
+ * multiplied by: bright liners top and bottom, the wave between them, and the
+ * dark of the hollows. It repeats along the edge, and once per layer across it.
+ */
+export function createFluteTexture(): THREE.CanvasTexture {
+	const size = 64;
+	const canvas = document.createElement('canvas');
+	canvas.width = canvas.height = size;
+	const context = canvas.getContext('2d');
+	if (context) {
+		context.fillStyle = '#5c5c5c';
+		context.fillRect(0, 0, size, size);
+		context.strokeStyle = context.fillStyle = '#ffffff';
+		context.lineWidth = 9;
+		context.beginPath();
+		for (let x = -8; x <= size + 8; x++) {
+			const y = size / 2 + Math.cos((x / size) * Math.PI * 2) * (size / 2 - 10);
+			if (x === -8) context.moveTo(x, y);
+			else context.lineTo(x, y);
+		}
+		context.stroke();
+		context.fillRect(0, 0, size, 7);
+		context.fillRect(0, size - 7, size, 7);
+	}
+	const texture = new THREE.CanvasTexture(canvas);
+	texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+	texture.colorSpace = THREE.SRGBColorSpace;
+	return texture;
+}
+
+export type BoardTextures = { readonly paper: THREE.Texture; readonly flutes: THREE.Texture };
+
+/** The materials of one board, in the order `splitFaces` groups a mesh's triangles. */
+type BoardMaterials = [
+	outside: THREE.MeshStandardMaterial,
+	inside: THREE.MeshStandardMaterial,
+	edge: THREE.MeshStandardMaterial,
+	flutedEdge: THREE.MeshStandardMaterial
+];
+
+/**
  * Builds board materials for one assembly. Each call returns fresh materials so
  * that a rebuild can dispose the previous set without touching live meshes.
+ * Parts that fade together share theirs, and never with parts that do not.
  */
 function createMaterials(
-	{ finish, enclosureFinish }: Pick<Assembly, 'finish' | 'enclosureFinish'>,
-	paperTexture: THREE.Texture
-): (material: AssemblyMaterial, selected: boolean) => THREE.MeshStandardMaterial {
-	const cache = new Map<string, THREE.MeshStandardMaterial>();
-	return (material, selected) => {
-		const key = `${material}:${selected}`;
+	textures: BoardTextures
+): (look: BoardLook, part: AssemblyPart, selected: boolean) => BoardMaterials {
+	const cache = new Map<string, BoardMaterials>();
+	return (look, part, selected) => {
+		const key = `${part.material}:${part.fades}:${selected}`;
 		const existing = cache.get(key);
 		if (existing) return existing;
-		const spec = material === 'part' && selected ? SELECTED_PART : BOARD[material];
-		const created = new THREE.MeshStandardMaterial({
-			color:
-				material === 'enclosure'
-					? enclosureFinish === 'kraft'
-						? KRAFT_ENCLOSURE
-						: spec.color
-					: finish === 'kraft'
-						? KRAFT
-						: spec.color,
-			bumpMap: paperTexture,
-			bumpScale: 0.12,
-			roughness: spec.roughness,
-			metalness: 0,
-			// Folded board is modelled as thin shells, so back faces must show.
-			side: THREE.DoubleSide
-		});
+		const shade = SHADE[part.material] * (selected ? SELECTED_SHADE : 1);
+		const made = (color: string, map: THREE.Texture | null = null) =>
+			new THREE.MeshStandardMaterial({
+				color: new THREE.Color(color).multiplyScalar(shade),
+				map,
+				bumpMap: textures.paper,
+				bumpScale: 0.12,
+				roughness: 0.94,
+				metalness: 0,
+				// Folded board is modelled as thin shells, so back faces must show.
+				side: THREE.DoubleSide
+			});
+		const created: BoardMaterials = [
+			made(look.outside),
+			made(look.inside),
+			made(look.edge),
+			made(look.edge, textures.flutes)
+		];
 		cache.set(key, created);
 		return created;
 	};
+}
+
+/** Which way a board's flutes run once folded: along a wall's fold still, or turned down it. */
+function fluteDirection(axis: 'x' | 'y', facing: THREE.Vector3): THREE.Vector3 {
+	const flat = axis === 'x' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+	return Math.abs(flat.dot(facing)) > 0.7 ? new THREE.Vector3(0, 0, 1) : flat;
+}
+
+/**
+ * Sorts a flat board's triangles into its outside face, its inside face, and
+ * its cut edges, plain or fluted, and lays texture over them in millimetres. An
+ * edge along a fold counts as outside face, since that is what wraps round it.
+ *
+ * The faces are told apart by which side of the board they lie on, not by
+ * their winding, which the builders above do not all agree on.
+ */
+function splitFaces(
+	source: THREE.BufferGeometry,
+	part: AssemblyPart,
+	flutes: BoardLook['flutes'],
+	folds: readonly THREE.Line3[]
+): THREE.BufferGeometry {
+	const flat = source.index ? source.toNonIndexed() : source;
+	if (flat !== source) source.dispose();
+	const facing = new THREE.Vector3(part.facing.x, part.facing.y, part.facing.z);
+	const position = flat.getAttribute('position');
+	type Triangle = { corners: THREE.Vector3[]; normal: THREE.Vector3 };
+	const triangles: Triangle[] = [];
+	/** The board's own normal: `facing`, or square to a wall that leans. */
+	let normal: THREE.Vector3 | null = null;
+	for (let i = 0; i < position.count; i += 3) {
+		const corners = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(position, i + k));
+		const [a, b, c] = corners as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+		const n = new THREE.Vector3().crossVectors(b.clone().sub(a), c.clone().sub(a));
+		if (n.lengthSq() < 1e-12) continue;
+		n.normalize();
+		const toward = n.dot(facing);
+		if (Math.abs(toward) > 0.5) normal ??= n.clone().multiplyScalar(Math.sign(toward));
+		triangles.push({ corners, normal: n });
+	}
+	const up = normal ?? facing;
+	const depths = triangles.flatMap(({ corners }) => corners.map((p) => p.dot(up)));
+	const low = depths.reduce((least, depth) => Math.min(least, depth), Infinity);
+	const high = depths.reduce((most, depth) => Math.max(most, depth), -Infinity);
+	const thickness = Math.max(high - low, 1e-6);
+	// A frame on the face: level where it can be, so texture runs the same way round a fold.
+	const across = new THREE.Vector3(0, 0, 1).cross(up);
+	if (across.lengthSq() < 1e-6) across.set(1, 0, 0);
+	across.normalize();
+	const along = new THREE.Vector3().crossVectors(up, across);
+	// A part's own edge stands up to its thickness off the line it is folded on.
+	const reach = Math.max(thickness, 1.2) * 1.25;
+	const nearest = new THREE.Vector3();
+	const isFolded = (corners: readonly THREE.Vector3[]) =>
+		folds.some((fold) =>
+			corners.every((p) => fold.closestPointToPoint(p, true, nearest).distanceTo(p) <= reach)
+		);
+	const flute = flutes ? fluteDirection(flutes.axis, facing) : null;
+
+	// Shadows are offset along a triangle's own normal, so a board wound inside
+	// out would shade itself. Its faces say which way it is wound.
+	const insideOut = triangles.some(({ corners, normal: n }) => {
+		const middle = corners.reduce((sum, p) => sum + p.dot(up), 0) / 3;
+		return Math.abs(n.dot(up)) > 0.7 && n.dot(up) > 0 !== middle > (low + high) / 2;
+	});
+
+	const positions: number[][] = [[], [], [], []];
+	const uvs: number[][] = [[], [], [], []];
+	for (const { corners, normal: n } of triangles) {
+		const isFace = Math.abs(n.dot(up)) > 0.7;
+		const middle = corners.reduce((sum, p) => sum + p.dot(up), 0) / 3;
+		const fluted = !isFace && flutes !== null && flute !== null && Math.abs(n.dot(flute)) > 0.7;
+		const group = isFace
+			? middle > (low + high) / 2
+				? 0
+				: 1
+			: isFolded(corners)
+				? 0
+				: fluted
+					? 3
+					: 2;
+		const run = new THREE.Vector3().crossVectors(up, n).normalize();
+		for (const p of insideOut ? [...corners].reverse() : corners) {
+			positions[group]!.push(p.x, p.y, p.z);
+			if (isFace) uvs[group]!.push(p.dot(across) / PAPER_SCALE, p.dot(along) / PAPER_SCALE);
+			else {
+				uvs[group]!.push(
+					p.dot(run) / (fluted ? flutes.pitch : PAPER_SCALE),
+					((p.dot(up) - low) / thickness) * (fluted ? flutes.layers : 1)
+				);
+			}
+		}
+	}
+	const geometry = new THREE.BufferGeometry();
+	geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions.flat(), 3));
+	geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs.flat(), 2));
+	let start = 0;
+	positions.forEach((values, index) => {
+		const count = values.length / 3;
+		if (count) geometry.addGroup(start, count, index);
+		start += count;
+	});
+	geometry.computeVertexNormals();
+	flat.dispose();
+	return geometry;
 }
 
 function addEdges(mesh: THREE.Mesh, color = 0x596168, opacity = 0.32): THREE.LineSegments {
@@ -113,121 +265,6 @@ function boxGeometry(part: BoxPart): THREE.BufferGeometry {
 		Math.max(part.d, MIN_EXTENT),
 		Math.max(part.h, MIN_EXTENT)
 	);
-}
-
-/**
- * Thickens a flat polygon along its own normal, producing both faces and the
- * rim between them. Returns null for a degenerate panel, which is how a
- * zero-length flange is skipped.
- */
-function panelGeometry(part: PanelPart): THREE.BufferGeometry | null {
-	if (part.vertices.length < 3) return null;
-	const vectors = part.vertices.map((vertex) => new THREE.Vector3(vertex.x, vertex.y, vertex.z));
-	const [first, second, third] = vectors as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
-	const normal = new THREE.Vector3()
-		.crossVectors(
-			new THREE.Vector3().subVectors(second, first),
-			new THREE.Vector3().subVectors(third, first)
-		)
-		.normalize();
-	if (!Number.isFinite(normal.x)) return null;
-	const offset = normal.multiplyScalar(Math.max(part.thickness, 0.35) / 2);
-	const positions: number[] = [];
-	for (const direction of [-1, 1]) {
-		for (const vertex of vectors) {
-			const shifted = vertex.clone().add(offset.clone().multiplyScalar(direction));
-			positions.push(shifted.x, shifted.y, shifted.z);
-		}
-	}
-	const count = vectors.length;
-	const indices: number[] = [];
-	// Fan-triangulate both faces, then stitch the rim, so a flange is solid.
-	for (let i = 1; i < count - 1; i++) {
-		indices.push(0, i + 1, i, count, count + i, count + i + 1);
-	}
-	for (let i = 0; i < count; i++) {
-		const next = (i + 1) % count;
-		indices.push(i, next, count + next, i, count + next, count + i);
-	}
-	const geometry = new THREE.BufferGeometry();
-	geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-	geometry.setIndex(indices);
-	geometry.computeVertexNormals();
-	return geometry;
-}
-
-/**
- * A wall standing between a top edge and a shorter or offset bottom edge. The
- * profile is built in the wall's own plane — distance along the top edge
- * against Z — so a tapered tray wall and a notched finger pull are the same
- * construction.
- */
-function wallGeometry(part: WallPart): THREE.BufferGeometry | null {
-	const dx = part.topB.x - part.topA.x;
-	const dy = part.topB.y - part.topA.y;
-	const topLength = Math.hypot(dx, dy);
-	if (topLength <= 0) return null;
-	const tangent = { x: dx / topLength, y: dy / topLength };
-	const along = (p: { x: number; y: number }) =>
-		(p.x - part.topA.x) * tangent.x + (p.y - part.topA.y) * tangent.y;
-
-	const profile: THREE.Vector2[] = [new THREE.Vector2(0, part.topZ)];
-	const { notch } = part;
-	if (notch && notch.diameter > 0 && notch.depth > 0) {
-		const radiusX = Math.min(notch.diameter / 2, topLength * 0.42);
-		const center = topLength / 2;
-		// The pull is cut into the wall, so it runs from the mouth toward the floor.
-		const wallDirection = Math.sign(part.bottomZ - part.topZ) || -1;
-		const notchDepth = Math.min(notch.depth, Math.abs(part.topZ - part.bottomZ));
-		const radiusZ = Math.min(radiusX, notchDepth);
-		const arcCenterZ = part.topZ + wallDirection * (notchDepth - radiusZ);
-		profile.push(new THREE.Vector2(center - radiusX, part.topZ));
-		if (arcCenterZ !== part.topZ) profile.push(new THREE.Vector2(center - radiusX, arcCenterZ));
-		for (let i = 1; i < 12; i++) {
-			const angle = Math.PI - (Math.PI * i) / 12;
-			profile.push(
-				new THREE.Vector2(
-					center + Math.cos(angle) * radiusX,
-					arcCenterZ + wallDirection * Math.sin(angle) * radiusZ
-				)
-			);
-		}
-		if (arcCenterZ !== part.topZ) profile.push(new THREE.Vector2(center + radiusX, arcCenterZ));
-		profile.push(new THREE.Vector2(center + radiusX, part.topZ));
-	}
-	profile.push(
-		new THREE.Vector2(topLength, part.topZ),
-		new THREE.Vector2(along(part.bottomB), part.bottomZ),
-		new THREE.Vector2(along(part.bottomA), part.bottomZ)
-	);
-
-	const faceTriangles = THREE.ShapeUtils.triangulateShape(profile, []);
-	const vertices: number[] = [];
-	for (const offset of [0, part.thickness]) {
-		for (const vertex of profile) {
-			vertices.push(
-				part.topA.x + tangent.x * vertex.x + part.inward.x * offset,
-				part.topA.y + tangent.y * vertex.x + part.inward.y * offset,
-				vertex.y
-			);
-		}
-	}
-	const count = profile.length;
-	const indices: number[] = [];
-	for (const triangle of faceTriangles) {
-		const [a, b, c] = triangle;
-		if (a === undefined || b === undefined || c === undefined) continue;
-		indices.push(a, b, c, count + c, count + b, count + a);
-	}
-	for (let i = 0; i < count; i++) {
-		const next = (i + 1) % count;
-		indices.push(i, next, count + next, i, count + next, count + i);
-	}
-	const geometry = new THREE.BufferGeometry();
-	geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-	geometry.setIndex(indices);
-	geometry.computeVertexNormals();
-	return geometry;
 }
 
 /**
@@ -267,29 +304,6 @@ function sheetGeometry(part: SheetPart): THREE.BufferGeometry | null {
 	return geometry;
 }
 
-function plateGeometry(part: PlatePart): THREE.BufferGeometry | null {
-	const [start, ...rest] = part.outline;
-	if (!start) return null;
-	const shape = new THREE.Shape();
-	shape.moveTo(start.x, start.y);
-	for (const p of rest) shape.lineTo(p.x, p.y);
-	shape.closePath();
-	for (const hole of part.holes) {
-		const [holeStart, ...holeRest] = hole;
-		if (!holeStart) continue;
-		const path = new THREE.Path();
-		path.moveTo(holeStart.x, holeStart.y);
-		for (const p of holeRest) path.lineTo(p.x, p.y);
-		path.closePath();
-		shape.holes.push(path);
-	}
-	return new THREE.ExtrudeGeometry(shape, {
-		depth: Math.max(MIN_EXTENT, part.thickness),
-		bevelEnabled: false,
-		curveSegments: 1
-	});
-}
-
 function footprintMesh(part: FootprintPart, selected: boolean): THREE.Mesh {
 	const mesh = new THREE.Mesh(
 		new THREE.PlaneGeometry(Math.max(part.w, MIN_EXTENT), Math.max(part.d, MIN_EXTENT)),
@@ -323,6 +337,8 @@ function addPart(
 	parent: THREE.Object3D,
 	part: AssemblyPart,
 	selected: boolean,
+	look: BoardLook,
+	folds: readonly THREE.Line3[],
 	board: ReturnType<typeof createMaterials>
 ): THREE.Object3D[] {
 	if (part.form === 'footprint') {
@@ -331,44 +347,54 @@ function addPart(
 		return [mesh];
 	}
 
-	const geometry =
-		part.form === 'box'
-			? boxGeometry(part)
-			: part.form === 'panel'
-				? panelGeometry(part)
-				: part.form === 'wall'
-					? wallGeometry(part)
-					: part.form === 'sheet'
-						? sheetGeometry(part)
-						: plateGeometry(part);
-	if (!geometry) return [];
-
-	const mesh = new THREE.Mesh(geometry, board(part.material, selected));
-	// A box is described by its corner, but BoxGeometry is centred.
-	if (part.form === 'box') {
-		mesh.position.set(part.x + part.w / 2, part.y + part.d / 2, part.z + part.h / 2);
-	} else if (part.form === 'plate') {
-		mesh.position.z = part.z;
+	if (part.material === 'product' && part.form === 'box') {
+		const block = boxGeometry(part);
+		block.translate(part.x + part.w / 2, part.y + part.d / 2, part.z + part.h / 2);
+		const mesh = new THREE.Mesh(
+			block,
+			new THREE.MeshStandardMaterial({ color: PRODUCT, roughness: 0.55, metalness: 0.05 })
+		);
+		mesh.castShadow = true;
+		mesh.receiveShadow = true;
+		parent.add(mesh);
+		return [mesh, addEdges(mesh, 0x2d4250, 0.5)];
 	}
+
+	const geometry = part.form === 'box' ? boxGeometry(part) : sheetGeometry(part);
+	if (!geometry) return [];
+	// Moved into the group's frame before its faces are sorted, because that is
+	// where its folds are. A box is described by its corner, but built centred.
+	if (part.form === 'box') {
+		geometry.translate(part.x + part.w / 2, part.y + part.d / 2, part.z + part.h / 2);
+	}
+
+	const mesh = new THREE.Mesh(
+		splitFaces(geometry, part, look.flutes, folds),
+		board(look, part, selected)
+	);
 	mesh.castShadow = true;
 	mesh.receiveShadow = true;
 	parent.add(mesh);
-	const edges = part.form === 'plate' ? addEdges(mesh, 0x666d72, 0.38) : addEdges(mesh);
+	const edges = addEdges(mesh);
 	return [mesh, edges];
 }
 
 function addGroup(
 	root: THREE.Group,
 	group: AssemblyGroup,
+	look: BoardLook,
 	board: ReturnType<typeof createMaterials>,
 	fadingObjects: THREE.Object3D[],
 	enclosureObjects: THREE.Object3D[]
 ): THREE.Group {
 	const container = new THREE.Group();
-	container.position.set(group.origin.x, group.origin.y, 0);
+	container.position.set(group.origin.x, group.origin.y, group.z ?? 0);
 	if (group.draggableId) container.userData.draggableId = group.draggableId;
+	const folds = (group.folds ?? []).map(
+		([a, b]) => new THREE.Line3(new THREE.Vector3(a.x, a.y, a.z), new THREE.Vector3(b.x, b.y, b.z))
+	);
 	for (const part of group.parts) {
-		const created = addPart(container, part, group.selected, board);
+		const created = addPart(container, part, group.selected, look, folds, board);
 		if (group.enclosure) enclosureObjects.push(...created);
 		else if (part.fades) fadingObjects.push(...created);
 	}
@@ -380,15 +406,16 @@ function addGroup(
  * Turns an assembly description into meshes, plus a shadow-catching ground
  * plane so the model reads as sitting on a surface rather than floating.
  */
-export function buildScene(assembly: Assembly, paperTexture: THREE.Texture): BuiltScene {
+export function buildScene(assembly: Assembly, textures: BoardTextures): BuiltScene {
 	const root = new THREE.Group();
-	const board = createMaterials(assembly, paperTexture);
+	const board = createMaterials(textures);
 	const fadingObjects: THREE.Object3D[] = [];
 	const enclosureObjects: THREE.Object3D[] = [];
 	const dragTargets: THREE.Object3D[] = [];
 
 	for (const group of assembly.groups) {
-		const container = addGroup(root, group, board, fadingObjects, enclosureObjects);
+		const look = (group.enclosure && assembly.enclosureBoard) || assembly.board;
+		const container = addGroup(root, group, look, board, fadingObjects, enclosureObjects);
 		if (group.draggableId) dragTargets.push(container);
 	}
 
@@ -428,11 +455,12 @@ export function disposeGroup(group: THREE.Object3D | null): void {
 export function applyFadeOpacity(fadingObjects: readonly THREE.Object3D[], opacity: number): void {
 	for (const object of fadingObjects) {
 		object.visible = opacity > 0;
-		const material = (object as Partial<THREE.Mesh>).material;
-		if (!material || Array.isArray(material)) continue;
-		material.transparent = opacity < 1;
-		material.opacity = opacity;
-		material.depthWrite = opacity > 0.82;
-		material.needsUpdate = true;
+		const own = (object as Partial<THREE.Mesh>).material;
+		for (const material of Array.isArray(own) ? own : own ? [own] : []) {
+			material.transparent = opacity < 1;
+			material.opacity = opacity;
+			material.depthWrite = opacity > 0.82;
+			material.needsUpdate = true;
+		}
 	}
 }

@@ -41,6 +41,9 @@ export function validateMachineSettings(design: DesignState): Diagnostic[] {
 	if (!positive(design.stock.material)) {
 		found.push({ message: 'Material thickness must be positive', target: inPanel('material') });
 	}
+	if (!positive(design.stock.sheetWidth) || !positive(design.stock.sheetHeight)) {
+		found.push({ message: 'Sheet width and height must be positive', target: inPanel('material') });
+	}
 	for (const profile of referencedProfiles(design)) {
 		// The Tool panel edits the active sheet's tool, so stay on that sheet when it uses this one.
 		const cutWith = design.sheets.filter(

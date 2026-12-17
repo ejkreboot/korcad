@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { gotoEditor, readDraft } from './helpers.js';
+import { gotoEditor, readDraft, togglePanel } from './helpers.js';
 
 /**
  * The workspace switcher and machine profile management. The switcher shows a
@@ -20,6 +20,10 @@ type Draft = {
 	sheets: { id: string; name: string; workspace: string; machineProfileId: string }[];
 };
 const draft = async (page: Page) => (await readDraft(page)) as unknown as Draft;
+
+/** The sheets, apart from the settings' own tabs. */
+const sheetTabs = (page: Page) =>
+	page.getByRole('tablist', { name: 'Manufacturing sheets' }).getByRole('tab');
 
 test('switching workspace changes the tools, and packaging is untouched', async ({ page }) => {
 	await gotoEditor(page);
@@ -67,7 +71,7 @@ test('starts a new project in a chosen workspace, and undo brings the old one ba
 	await page.getByRole('menuitem', { name: /New Flat Parts project/ }).click();
 
 	await expect(switcher(page)).toHaveAccessibleName('Workspace: Flat Parts');
-	await expect(page.getByRole('tab')).toHaveCount(1);
+	await expect(sheetTabs(page)).toHaveCount(1);
 	await expect(page.getByRole('tab', { name: 'Sheet 1' })).toHaveAttribute('aria-selected', 'true');
 	await expect
 		.poll(async () => (await draft(page)).sheets.map((sheet) => sheet.workspace))
@@ -76,10 +80,10 @@ test('starts a new project in a chosen workspace, and undo brings the old one ba
 	expect((await draft(page)).machineProfiles.map((profile) => profile.fabricationMode)).toEqual([
 		'router'
 	]);
-	await page.getByRole('button', { name: 'Tool', exact: true }).click();
+	await togglePanel(page, 'Tool');
 	await expect(page.getByLabel('Fabrication')).toHaveValue('router');
 	await expect(page.getByLabel('Tool name')).toHaveValue('Router');
-	await page.getByRole('button', { name: 'Tool', exact: true }).click();
+	await togglePanel(page, 'Tool');
 
 	// Packaging added to a Flat Parts project gets a deck of its own.
 	await switchTo(page, /Folded Packaging/);
@@ -88,7 +92,7 @@ test('starts a new project in a chosen workspace, and undo brings the old one ba
 
 	await page.getByRole('button', { name: 'Undo' }).click();
 	await page.getByRole('button', { name: 'Undo' }).click();
-	await expect(page.getByRole('tab')).toHaveCount(1);
+	await expect(sheetTabs(page)).toHaveCount(1);
 	await expect(page.getByLabel(/Deck width/)).toHaveValue('12');
 });
 
@@ -98,12 +102,12 @@ test('keeps the design when a new project is declined', async ({ page }) => {
 	page.once('dialog', (dialog) => dialog.dismiss());
 	await page.getByRole('button', { name: 'File', exact: true }).click();
 	await page.getByRole('menuitem', { name: /New Folded Packaging project/ }).click();
-	await expect(page.getByRole('tab')).toHaveCount(2);
+	await expect(sheetTabs(page)).toHaveCount(2);
 	await expect(switcher(page)).toHaveAccessibleName('Workspace: Flat Parts');
 });
 
 async function openMachinePanel(page: Page): Promise<void> {
-	await page.getByRole('button', { name: 'Tool', exact: true }).click();
+	await togglePanel(page, 'Tool');
 	await expect(page.getByLabel('Tool name')).toBeVisible();
 }
 

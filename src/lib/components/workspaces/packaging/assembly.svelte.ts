@@ -43,7 +43,11 @@ export function createPackagingAssembly(editor: EditorState, tools: ToolState): 
 	return {
 		get readout() {
 			const selected = supportById(actions.selectedSupportId);
-			if (!selected) return 'Drag a support to position it';
+			if (!selected) {
+				return actions.view.supports.some((support) => support.kind !== 'tray')
+					? 'Drag a support to position it'
+					: 'Drag to look round it';
+			}
 			const units = editor.design.stock.units;
 			const origin = supportAssemblyOrigin(selected, actions.view.supports);
 			const places = units === 'in' ? 3 : 1;

@@ -1,4 +1,3 @@
-import { SHEET } from '$lib/core/constants.js';
 import {
 	distinctDiagnostics,
 	inPanel,
@@ -16,7 +15,8 @@ import { deckUndersideZ, resolveSupportHeight, sitsInsideBox, supportTopZ } from
 import { machineProfileFor } from '$lib/core/design/machine.js';
 import { packagingView } from './view.js';
 import { cutoutPoints } from './geometry.js';
-import type { Pocket, Support } from './types.js';
+import { layOut, partBounds } from './parts.js';
+import type { Pocket, Support, TemplatePart } from './types.js';
 import type { Point } from '$lib/core/geometry/primitives.js';
 import { onRegion, pocketSheetId, regionOf, sameRegion } from './regions.js';
 import { outlineDistance, outlineInside } from '$lib/core/geometry/contour.js';
@@ -56,7 +56,8 @@ export function validate(document: DesignState): Diagnostic[] {
 	const sheetsWithParts = design.sheets.filter(
 		(sheet) =>
 			sheet.id === design.deckSheetId ||
-			design.supports.some((support) => support.sheetId === sheet.id)
+			design.supports.some((support) => support.sheetId === sheet.id) ||
+			design.parts.some((part) => part.sheetId === sheet.id)
 	);
 	const modes = new Set(
 		sheetsWithParts.map((sheet) => machineProfileFor(document, sheet.id).fabricationMode)
@@ -72,8 +73,13 @@ export function validate(document: DesignState): Diagnostic[] {
 	};
 
 	if (design.deckW <= 0 || design.deckH <= 0) failDeck('Top-deck dimensions must be positive');
-	if (bounds.left < 0 || bounds.bottom < 0 || bounds.right > SHEET || bounds.top > SHEET) {
-		failDeck('The unfolded perimeter does not fit the 24-inch stock');
+	if (
+		bounds.left < 0 ||
+		bounds.bottom < 0 ||
+		bounds.right > design.sheetWidth ||
+		bounds.top > design.sheetHeight
+	) {
+		failDeck('The unfolded perimeter does not fit the stock sheet');
 	}
 	if (!router && design.perimeterType === 'folded') {
 		if (design.perimeterWall <= 0 || design.perimeterFlange <= 0) {
@@ -129,8 +135,8 @@ export function validate(document: DesignState): Diagnostic[] {
 		if (
 			design.deckX - radius < 0 ||
 			design.deckY - radius < 0 ||
-			design.deckX + design.deckW + radius > SHEET ||
-			design.deckY + design.deckH + radius > SHEET
+			design.deckX + design.deckW + radius > design.sheetWidth ||
+			design.deckY + design.deckH + radius > design.sheetHeight
 		) {
 			failDeck('The compensated deck perimeter exceeds the stock');
 		}
@@ -378,7 +384,13 @@ export function validate(document: DesignState): Diagnostic[] {
 		}
 
 		const flat = riserFlatBounds(r, design);
-		if (!router && (flat.left < 0 || flat.bottom < 0 || flat.right > SHEET || flat.top > SHEET)) {
+		if (
+			!router &&
+			(flat.left < 0 ||
+				flat.bottom < 0 ||
+				flat.right > design.sheetWidth ||
+				flat.top > design.sheetHeight)
+		) {
 			fail(`${r.name}: flat pattern does not fit its sheet`);
 		}
 		if (
@@ -420,6 +432,66 @@ export function validate(document: DesignState): Diagnostic[] {
 		}
 	}
 
+	for (const product of design.products) {
+		if (!(product.length > 0 && product.width > 0 && product.height > 0)) {
+			failDeck(`${product.name}: product dimensions must be positive`);
+		}
+	}
+	for (const pocket of design.pockets) {
+		const product = design.products.find((item) => item.id === pocket.productId);
+		if (!product) continue;
+		const [long, short] = [
+			Math.max(product.length, product.width),
+			Math.min(product.length, product.width)
+		];
+		if (long > Math.max(pocket.w, pocket.h) + 0.01 || short > Math.min(pocket.w, pocket.h) + 0.01) {
+			const sheetId = pocketSheetId(design, pocket) ?? design.deckSheetId;
+			failing(onSheet(sheetId, pocketPart(pocket)))(
+				`${pocket.name}: ${product.name} does not go through its opening`
+			);
+		}
+	}
+
+	for (const part of design.parts) {
+		const target = onSheet(part.sheetId, templatePart(part));
+		const fail = failing(target);
+		if (!part.name.trim()) fail('A part needs a name');
+		if (!design.sheets.some((s) => s.id === part.sheetId && s.workspace === 'packaging')) {
+			fail(`${part.name}: manufacturing sheet is missing`);
+		}
+		if (router) {
+			fail(`${part.name}: a folded part is creased and cut with a drag knife, not a router`);
+			continue;
+		}
+		const layout = layOut(design, part);
+		if (!layout.ok) {
+			fail(`${part.name}: ${layout.reason}`);
+			continue;
+		}
+		const { left, right, bottom, top } = layout.bounds;
+		if (left < 0 || bottom < 0 || right > design.sheetWidth || top > design.sheetHeight) {
+			fail(`${part.name}: flat pattern does not fit its sheet`);
+		}
+		const nets = [
+			...(part.sheetId === design.deckSheetId ? [{ name: 'the top deck', box: bounds }] : []),
+			...design.supports
+				.filter((support) => support.sheetId === part.sheetId)
+				.map((support) => ({ name: support.name, box: riserFlatBounds(support, design) })),
+			...design.parts
+				.slice(0, design.parts.indexOf(part))
+				.filter((other) => other.sheetId === part.sheetId)
+				.flatMap((other) => {
+					const box = partBounds(design, other);
+					return box ? [{ name: other.name, box }] : [];
+				})
+		];
+		for (const { name, box } of nets) {
+			if (left < box.right && right > box.left && bottom < box.top && top > box.bottom) {
+				fail(`${part.name} overlaps ${name} on its sheet`);
+			}
+		}
+	}
+
 	found.push(...validateEnclosure(document));
 
 	return distinctDiagnostics(found);
@@ -429,6 +501,7 @@ export function validate(document: DesignState): Diagnostic[] {
 const pocketPart = (pocket: Pocket): Selection =>
 	pocket.groupId ? { kind: 'pocket-group', id: pocket.groupId } : { kind: 'pocket', id: pocket.id };
 const supportPart = (support: Support): Selection => ({ kind: 'support', id: support.id });
+const templatePart = (part: TemplatePart): Selection => ({ kind: 'part', id: part.id });
 const hostId = (pocket: Pocket) => (pocket.host.kind === 'support' ? pocket.host.supportId : null);
 const boxOutline = (left: number, bottom: number, right: number, top: number): Point[] => [
 	{ x: left, y: bottom },

@@ -91,7 +91,7 @@ export function createEditorState(initial: DesignState = createDefaultDesign()) 
 	/** Export and simulation are gated on these, so a map that is on is checked with the design. */
 	const diagnostics = $derived<Diagnostic[]>([
 		...validateDocument(design),
-		...surfaceMapErrors(surfaceMap, referencedProfiles(design)).map((message) => ({
+		...surfaceMapErrors(surfaceMap, referencedProfiles(design), design.stock).map((message) => ({
 			message,
 			target: inPanel('surface')
 		}))

@@ -38,7 +38,6 @@ describe('normalization', () => {
 
 	it('defaults settings a document leaves out', () => {
 		const design = normalizeState(saved());
-		expect(design.stock.boardFinish).toBe('kraft');
 		expect(design.stock.minimumWeb).toBe(6);
 		expect(packagingData(design).foldCompensation).toBe('none');
 	});

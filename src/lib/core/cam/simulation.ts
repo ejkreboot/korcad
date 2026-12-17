@@ -1,5 +1,6 @@
 import { clamp, display } from '$lib/core/units.js';
 import type { DesignPath, MachineSettings, SheetView } from '$lib/core/design/types.js';
+import { arcChords } from './arcs.js';
 import { pathOperation, programOperations } from './gcode.js';
 
 export type SimulationSettings = Pick<MachineSettings, 'safeZ' | 'cutFeed'>;
@@ -61,7 +62,7 @@ export function simulationMoves(
 			elapsed += seconds;
 			return;
 		}
-		if (words.G !== 0 && words.G !== 1) return;
+		if (words.G === undefined || ![0, 1, 2, 3].includes(words.G)) return;
 		if (words.F !== undefined) feed = words.F;
 
 		const next: SimulationPoint = {
@@ -69,19 +70,31 @@ export function simulationMoves(
 			y: words.Y ?? position.y,
 			z: words.Z ?? position.z
 		};
-		const distance = Math.hypot(next.x - position.x, next.y - position.y, next.z - position.z);
-		if (!distance) return;
-		const seconds = (distance / (words.G === 0 ? RAPID_FEED : feed)) * 60;
-		moves.push({
-			a: position,
-			b: next,
-			type: words.G === 0 ? 'travel' : type,
-			line: index + 1,
-			start: elapsed,
-			end: elapsed + seconds
-		});
-		elapsed += seconds;
-		position = next;
+		// An arc is drawn as chords so fine that they cannot be told from it.
+		const arc = words.G === 2 || words.G === 3;
+		const stops = arc
+			? arcChords(
+					position,
+					next,
+					{ x: position.x + (words.I ?? 0), y: position.y + (words.J ?? 0) },
+					words.G === 2
+				).map((p) => ({ x: p.x, y: p.y, z: next.z }))
+			: [next];
+		for (const stop of stops) {
+			const distance = Math.hypot(stop.x - position.x, stop.y - position.y, stop.z - position.z);
+			if (!distance) continue;
+			const seconds = (distance / (words.G === 0 ? RAPID_FEED : feed)) * 60;
+			moves.push({
+				a: position,
+				b: stop,
+				type: words.G === 0 ? 'travel' : type,
+				line: index + 1,
+				start: elapsed,
+				end: elapsed + seconds
+			});
+			elapsed += seconds;
+			position = stop;
+		}
 	});
 	return moves;
 }

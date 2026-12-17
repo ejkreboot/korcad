@@ -1,4 +1,6 @@
+import { withoutArcs } from './arcs.js';
 import { SHEET } from '$lib/core/constants.js';
+import type { SheetSize } from '$lib/core/design/types.js';
 import { clamp, round } from '$lib/core/units.js';
 
 /**
@@ -17,7 +19,10 @@ export type SurfaceMap = {
 	readonly enabled: boolean;
 	readonly columns: number;
 	readonly rows: number;
-	/** In mm, how far in from each edge of the sheet the outermost grid points stand. */
+	/** In mm, the part of the table the grid covers, from X0 Y0. */
+	readonly width: number;
+	readonly height: number;
+	/** In mm, how far in from each edge of that area the outermost grid points stand. */
 	readonly inset: number;
 	/** In mm, row by row from the front (Y = inset), each row left to right. */
 	readonly heights: readonly number[];
@@ -39,6 +44,9 @@ export const DEFAULT_SURFACE_INSET = 12.7;
  */
 export const MAX_SURFACE_INSET = 50.8;
 
+/** How far past the measured area a sheet may reach, where the map holds the height at its edge. */
+const UNMEASURED_REACH = 1;
+
 /**
  * The most the table may vary under the sheet. A table further out than this
  * wants flattening rather than following, and a map that says so more likely
@@ -56,19 +64,26 @@ export const MAX_SURFACE_SPREAD = 3;
 export const SURFACE_STEP = 5;
 
 export function createSurfaceMap(columns = 3, rows = 3, inset = DEFAULT_SURFACE_INSET): SurfaceMap {
-	return { enabled: false, columns, rows, inset, heights: Array<number>(columns * rows).fill(0) };
+	return {
+		enabled: false,
+		width: SHEET,
+		height: SHEET,
+		columns,
+		rows,
+		inset,
+		heights: Array<number>(columns * rows).fill(0)
+	};
 }
 
 /** Where the grid point in `column` and `row` lies on the sheet. */
 export function surfaceGridPoint(
-	map: Pick<SurfaceMap, 'columns' | 'rows' | 'inset'>,
+	map: Pick<SurfaceMap, 'width' | 'height' | 'columns' | 'rows' | 'inset'>,
 	column: number,
 	row: number
 ): { readonly x: number; readonly y: number } {
-	const span = SHEET - 2 * map.inset;
 	return {
-		x: map.inset + (span * column) / (map.columns - 1),
-		y: map.inset + (span * row) / (map.rows - 1)
+		x: map.inset + ((map.width - 2 * map.inset) * column) / (map.columns - 1),
+		y: map.inset + ((map.height - 2 * map.inset) * row) / (map.rows - 1)
 	};
 }
 
@@ -80,9 +95,8 @@ export function surfaceGridPoint(
  * which over so short a reach would add more noise than it removes.
  */
 function measuredHeight(map: SurfaceMap, x: number, y: number): number {
-	const span = SHEET - 2 * map.inset;
-	const u = clamp((x - map.inset) / span, 0, 1) * (map.columns - 1);
-	const v = clamp((y - map.inset) / span, 0, 1) * (map.rows - 1);
+	const u = clamp((x - map.inset) / (map.width - 2 * map.inset), 0, 1) * (map.columns - 1);
+	const v = clamp((y - map.inset) / (map.height - 2 * map.inset), 0, 1) * (map.rows - 1);
 	const column = Math.min(Math.floor(u), map.columns - 2);
 	const row = Math.min(Math.floor(v), map.rows - 2);
 	const s = u - column;
@@ -112,7 +126,7 @@ export function resizeSurfaceMap(
 	rows: number,
 	inset = map.inset
 ): SurfaceMap {
-	const size = { columns, rows, inset };
+	const size = { width: map.width, height: map.height, columns, rows, inset };
 	const heights: number[] = [];
 	for (let row = 0; row < rows; row++) {
 		for (let column = 0; column < columns; column++) {
@@ -135,6 +149,10 @@ export function surfaceRange(map: SurfaceMap): { readonly low: number; readonly 
 const gridSize = (value: number) =>
 	Number.isInteger(value) && value >= SURFACE_GRID_MIN && value <= SURFACE_GRID_MAX;
 
+/** Whether a side of the mapped area leaves room for a grid inside the widest inset. */
+export const surfaceAreaValid = (side: unknown): side is number =>
+	typeof side === 'number' && Number.isFinite(side) && side > MAX_SURFACE_INSET * 2;
+
 export const surfaceInsetValid = (inset: number) =>
 	Number.isFinite(inset) && inset >= 0 && inset <= MAX_SURFACE_INSET;
 
@@ -146,7 +164,8 @@ export const surfaceInsetValid = (inset: number) =>
  */
 export function surfaceMapErrors(
 	map: SurfaceMap,
-	tools: readonly { readonly name: string; readonly safeZ: number }[]
+	tools: readonly { readonly name: string; readonly safeZ: number }[],
+	sheet: SheetSize = { sheetWidth: map.width, sheetHeight: map.height }
 ): string[] {
 	if (!map.enabled) return [];
 	if (!gridSize(map.columns) || !gridSize(map.rows)) {
@@ -164,6 +183,14 @@ export function surfaceMapErrors(
 		return ['Surface map: every point needs a height'];
 	}
 	const errors: string[] = [];
+	if (
+		sheet.sheetWidth > map.width + UNMEASURED_REACH ||
+		sheet.sheetHeight > map.height + UNMEASURED_REACH
+	) {
+		errors.push(
+			'Surface map: the sheet reaches past the part of the table that was measured; measure more of it, or turn the map off'
+		);
+	}
 	const { low, high } = surfaceRange(map);
 	if (high - low > MAX_SURFACE_SPREAD) {
 		errors.push(
@@ -195,6 +222,9 @@ function motion(line: string): Motion | null {
 	const code = (split < 0 ? line : line.slice(0, split)).trim();
 	const comment = split < 0 ? '' : ` ${line.slice(split).trim()}`;
 	const [command, ...words] = code.split(/\s+/);
+	if (command === 'G2' || command === 'G3') {
+		throw new Error(`The surface map cannot follow an arc: "${line}"`);
+	}
 	if (command !== 'G0' && command !== 'G1') return null;
 	const values: Partial<Record<'X' | 'Y' | 'Z' | 'F', number>> = {};
 	for (const word of words) {
@@ -234,7 +264,8 @@ const feedWord = (feed: number | undefined) => (feed === undefined ? '' : ` F${f
  */
 export function applySurfaceMap(program: string, map: SurfaceMap): string {
 	if (!map.enabled) return program;
-	const lines = program.split('\n');
+	// Depth changes along an arc over a table that is not flat, so it is cut as lines.
+	const lines = withoutArcs(program).split('\n');
 	const header = lines.findIndex((line) => line !== '' && !line.startsWith(';'));
 	const { low, high } = surfaceRange(map);
 	const note = `; Surface map: ${map.columns} x ${map.rows} points, ${round(map.inset)} mm in from the edges; table ${round(low)} to ${round(high)} mm from X0 Y0; set Z zero at X0 Y0`;
@@ -301,6 +332,9 @@ export type SurfaceGrid = Omit<SurfaceMap, 'enabled'>;
 /** The grid of a stored map or a surface file, or `null` when it is not one this build can use. */
 function readGrid(record: Readonly<Record<string, unknown>>): SurfaceGrid | null {
 	const { columns, rows, inset, heights } = record;
+	// A map from before the table had a size covers the 24 in sheet every map then did.
+	const { width = SHEET, height = SHEET } = record;
+	if (!surfaceAreaValid(width) || !surfaceAreaValid(height)) return null;
 	if (typeof columns !== 'number' || typeof rows !== 'number' || typeof inset !== 'number') {
 		return null;
 	}
@@ -311,7 +345,7 @@ function readGrid(record: Readonly<Record<string, unknown>>): SurfaceGrid | null
 		(height): height is number => typeof height === 'number' && Number.isFinite(height)
 	);
 	if (numbers.length !== columns * rows || numbers.length !== readings.length) return null;
-	return { columns, rows, inset, heights: numbers };
+	return { width, height, columns, rows, inset, heights: numbers };
 }
 
 function readRecord(text: string): Readonly<Record<string, unknown>> | null {
@@ -349,7 +383,8 @@ export const SURFACE_FILE_FORMAT = 'korcad-table-surface';
 export const SURFACE_FILE_VERSION = 1;
 
 export function surfaceGrid(map: SurfaceGrid): SurfaceGrid {
-	return { columns: map.columns, rows: map.rows, inset: map.inset, heights: [...map.heights] };
+	const { width, height, columns, rows, inset } = map;
+	return { width, height, columns, rows, inset, heights: [...map.heights] };
 }
 
 export function serializeSurfaceFile(map: SurfaceGrid, savedAt = new Date().toISOString()): string {
@@ -382,6 +417,8 @@ export function parseSurfaceFile(text: string): SurfaceGrid {
 
 export function sameSurfaceGrid(a: SurfaceGrid, b: SurfaceGrid): boolean {
 	return (
+		a.width === b.width &&
+		a.height === b.height &&
 		a.columns === b.columns &&
 		a.rows === b.rows &&
 		a.inset === b.inset &&

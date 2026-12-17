@@ -254,7 +254,7 @@ describe('the box in 3D', () => {
 			for (const lengthAxis of ['x', 'y'] as const) {
 				const [length, width] = [300, 290];
 				const design = insert({ enclosure: box({ style, lengthAxis, length, width }) });
-				const closed = buildBoxedAssembly(design, null, false);
+				const closed = buildBoxedAssembly(design, null, { enclosureOpen: false, folded: 1 });
 				const group = closed.groups.find((item) => item.enclosure)!;
 				const outer = assemblyBounds([group])!;
 				const inner = insertBounds(design);
@@ -264,12 +264,24 @@ describe('the box in 3D', () => {
 				}
 				// Closed, it is the inside and its board and nothing more.
 				expect(outer.max.z - outer.min.z).toBeLessThan(80 + 12);
-				const open = assemblyBounds(buildBoxedAssembly(design, null, true).groups)!;
+				const open = assemblyBounds(
+					buildBoxedAssembly(design, null, { enclosureOpen: true, folded: 1 }).groups
+				)!;
 				expect(open.max.x - open.min.x + open.max.y - open.min.y + open.max.z).toBeGreaterThan(
 					outer.max.x - outer.min.x + outer.max.y - outer.min.y + outer.max.z
 				);
 			}
 		}
+	});
+
+	it('steps aside while the insert is unfolded, which would pass through it', () => {
+		const half = buildBoxedAssembly(insert({ enclosure: box() }), null, {
+			enclosureOpen: true,
+			folded: 0.5
+		});
+		expect(half.enclosureBoard).toBeUndefined();
+		expect(half.groups.some((group) => group.enclosure)).toBe(false);
+		expect(half.extent.w).toBeGreaterThan(300);
 	});
 
 	it('closes a mailer with a lid and tuck, and a carton with four flaps', () => {
@@ -280,8 +292,13 @@ describe('the box in 3D', () => {
 	});
 
 	it('frames the insert alone when there is no box, or none with an inside', () => {
-		const alone = buildBoxedAssembly(insert(), null, true);
-		expect(alone.enclosureFinish).toBeUndefined();
-		expect(buildBoxedAssembly(insert({ enclosure: box({ width: 0 }) }), null, true)).toEqual(alone);
+		const alone = buildBoxedAssembly(insert(), null, { enclosureOpen: true, folded: 1 });
+		expect(alone.enclosureBoard).toBeUndefined();
+		expect(
+			buildBoxedAssembly(insert({ enclosure: box({ width: 0 }) }), null, {
+				enclosureOpen: true,
+				folded: 1
+			})
+		).toEqual(alone);
 	});
 });

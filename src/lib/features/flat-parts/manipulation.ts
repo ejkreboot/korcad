@@ -1,4 +1,4 @@
-import { SHEET } from '$lib/core/constants.js';
+import type { SheetSize } from '$lib/core/design/types.js';
 import { scaleBox } from '$lib/core/geometry/outline.js';
 import type { Point } from '$lib/core/geometry/primitives.js';
 import { round, snapWithin } from '$lib/core/units.js';
@@ -19,11 +19,16 @@ export function moveEntityBox(
 	original: EntityBox,
 	start: Point,
 	current: Point,
-	snapping: boolean
+	snapping: boolean,
+	sheet: SheetSize
 ): EntityBox {
 	return {
-		x: round(snapWithin(original.x + current.x - start.x, 0, SHEET - original.w, snapping)),
-		y: round(snapWithin(original.y + current.y - start.y, 0, SHEET - original.h, snapping)),
+		x: round(
+			snapWithin(original.x + current.x - start.x, 0, sheet.sheetWidth - original.w, snapping)
+		),
+		y: round(
+			snapWithin(original.y + current.y - start.y, 0, sheet.sheetHeight - original.h, snapping)
+		),
 		w: original.w,
 		h: original.h
 	};
@@ -34,7 +39,8 @@ export function resizeEntityBox(
 	original: EntityBox,
 	handle: Corner,
 	current: Point,
-	snapping: boolean
+	snapping: boolean,
+	sheet: SheetSize
 ): EntityBox {
 	const left = original.x;
 	const right = original.x + original.w;
@@ -47,13 +53,15 @@ export function resizeEntityBox(
 		w = round(snapWithin(right - current.x, MIN_FLAT_PARTS_DRAG, right, snapping));
 		x = round(right - w);
 	} else {
-		w = round(snapWithin(current.x - left, MIN_FLAT_PARTS_DRAG, SHEET - left, snapping));
+		w = round(snapWithin(current.x - left, MIN_FLAT_PARTS_DRAG, sheet.sheetWidth - left, snapping));
 	}
 	if (handle.includes('s')) {
 		h = round(snapWithin(top - current.y, MIN_FLAT_PARTS_DRAG, top, snapping));
 		y = round(top - h);
 	} else {
-		h = round(snapWithin(current.y - bottom, MIN_FLAT_PARTS_DRAG, SHEET - bottom, snapping));
+		h = round(
+			snapWithin(current.y - bottom, MIN_FLAT_PARTS_DRAG, sheet.sheetHeight - bottom, snapping)
+		);
 	}
 	return { x, y, w, h };
 }

@@ -67,6 +67,12 @@ UPDATE_GOLDEN=1 npm run test:unit
 - an enclosing box for the insert, from a catalog of 153 Uline literature mailers or a
   size of your own: fit checks, the smallest boxes that fit, a deck sized to the box,
   and the box in 3D with its lid open or closed
+- start from a product: give its size and how many, pick a box, and get an insert to fit
+- box and insert templates (mailer, carton, tray, lid, sleeve, bridge, pad), and more from a file
+- one fold model behind the flat pattern and the 3D view, which folds and unfolds on a slider
+- stock sheets of any size
+- a board library: corrugated by flute, cardstock, and chipboard, each with its nominal
+  thickness, and any color for either face, shown in 3D with its fluted edges
 - plan dimensions for the deck and box, on the canvas and in exported SVG
 - Flat Parts: parts, holes, and slots on independent sheets, with holding tabs;
   SVG import that turns closed outlines into parts and holes by how they nest
@@ -80,6 +86,7 @@ UPDATE_GOLDEN=1 npm run test:unit
 - a machine link to a GRBL controller over USB (Chrome or Edge), to jog, set the
   origin, probe the table, and run a sheet's programs with a stop for each tool
   change, with an always-visible Stop
+- optional G2/G3 arcs for a router's circular curves
 - G-code export and a toolpath simulator that plays the emitted program, pass by
   pass, with tool-change stops
 - design-file and SVG export
@@ -98,6 +105,47 @@ UPDATE_GOLDEN=1 npm run test:unit
   openings
 - multi-sheet job export
 
+## Starting from a product
+
+File > **Pack a product** (and the welcome on a first visit) asks what you are packing, how many,
+what it ships in, and what it is cut from, and draws the result as you type. It lays the products
+out on the smallest deck, offers the smallest mailers that take them, and sizes the deck to the
+one you pick. Everything it decides is an ordinary setting afterwards. The Products panel changes
+a product's size later, and its openings follow.
+
+## Templates
+
+The Template tool adds a folded part by its inside size: a mailer, a carton, a tray, a lid, a
+sleeve, a bridge, or a flat pad. **Cut this box yourself** in the Box panel makes the enclosing
+box this way instead of buying it. A part can have openings of its own, such as a hand hole.
+
+A template is a JSON file, so you can add styles of your own. Save one from a part's panel to start
+from, and open it with Template > Open template. It is a tree of flaps:
+
+```json
+{
+	"format": "korcad-template",
+	"version": 1,
+	"template": {
+		"id": "phone-stand",
+		"name": "Phone stand",
+		"category": "insert",
+		"parameters": [{ "key": "L", "label": "Length", "value": 80 }],
+		"panel": {
+			"id": "base",
+			"width": "L",
+			"height": 60,
+			"flaps": [{ "id": "lip", "on": "top", "depth": 15, "fold": "up", "angle": 60 }]
+		}
+	}
+}
+```
+
+Sizes are in millimeters, as numbers or formulas over the parameters and `t`, the board's
+thickness, with `+ - * /`, brackets, `min`, and `max`. A flap is `on` a side of the first panel
+(`bottom`, `right`, `top`, `left`) or of another flap (`left`, `far`, `right`, seen from its
+fold), and may have an `inset`, a `taper`, `slots`, and `flaps` of its own.
+
 ## Enclosing box
 
 On a packaging sheet, the Box panel sets what the insert ships in. Pick a mailer, take
@@ -115,14 +163,23 @@ Box sizes are the inside dimensions on Uline's kraft and white literature mailer
 of 2026-12-17, which Uline makes to ±1/8 in. The board's thickness and the outside size are
 not listed there, so the 3D box's walls are only for looks. KorCad is not affiliated with Uline.
 
+## Board
+
+The Material panel names the board a packaging design is cut from. Picking a type sets
+the thickness to its nominal figure; real board varies, so measure yours and correct it,
+because the thickness sets how deep every cut goes. The outside is the face up on the
+table. Outside and inside take a named color or any other, and the 3D preview shows both,
+with the flutes at edges cut across the grain direction. Colors never change a program.
+
 ## Canvas
 
-The toolbar starts with the File menu: New Flat Parts project and New Folded
-Packaging project start over with one empty sheet (undo brings the previous design
-back), and Open and Save read and write design files. The project's name sits beside
-it, and saved and exported files are named after it. Next comes a box led by the
-workspace chooser; the drawing tools beside it belong to the active sheet's workspace, and
-"+" on the sheet tabs adds a sheet in either. SVG and G-code export sit at the end.
+The bar across the top has the File menu, the project's name, which saved and exported files
+are named after, the workspace, and the view: the flat sheet, the 3D assembly, or both side by
+side. Undo, the simulator, and the exports are at its right. The tools beside the drawing belong
+to the active sheet's workspace, and "+" on the sheet tabs adds a sheet in either. Settings are on
+the right in two tabs: Design for what you are making, and Make for the tool and machine.
+
+On a phone the drawing comes first and the settings below it. Two fingers pan and zoom.
 
 On a packaging sheet, drag the deck body to move it with its openings, its edges
 to resize it, or the outer grips to set the perimeter wall height. Draw openings

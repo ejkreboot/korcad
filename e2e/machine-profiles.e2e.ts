@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { gotoEditor, readDraft } from './helpers.js';
+import { gotoEditor, readDraft, togglePanel } from './helpers.js';
 
 /**
  * Machine profiles in the editor.
@@ -30,7 +30,7 @@ type Draft = {
 const draft = async (page: Page) => (await readDraft(page)) as Draft;
 
 async function openMachinePanel(page: Page): Promise<void> {
-	await page.getByRole('button', { name: 'Tool', exact: true }).click();
+	await togglePanel(page, 'Tool');
 	await expect(page.getByLabel('Tool name')).toBeVisible();
 }
 

@@ -16,7 +16,7 @@ import {
 	verticalGridLines,
 	viewForBounds,
 	visibleRect,
-	VIEW_MAX_WIDTH,
+	maxViewWidth,
 	VIEW_MIN_WIDTH,
 	viewScale,
 	wheelWidth,
@@ -46,7 +46,7 @@ describe('viewport', () => {
 
 	it('keeps the view square and within the zoom limits', () => {
 		expect(clampView({ x: 0, y: 0, w: 1, h: 900 }).w).toBe(VIEW_MIN_WIDTH);
-		expect(clampView({ x: 0, y: 0, w: 9000, h: 1 }).w).toBe(VIEW_MAX_WIDTH);
+		expect(clampView({ x: 0, y: 0, w: 9000, h: 1 }).w).toBeCloseTo(maxViewWidth(), 9);
 		const view = clampView({ x: 0, y: 0, w: 200, h: 999 });
 		expect(view.h).toBe(view.w);
 	});

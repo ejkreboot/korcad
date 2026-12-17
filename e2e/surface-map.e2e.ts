@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { gotoEditor } from './helpers.js';
+import { gotoEditor, togglePanel } from './helpers.js';
 
 /**
  * The table surface map. It is entered by hand, kept in the browser apart from
@@ -16,7 +16,7 @@ const storedMap = (page: Page) =>
 	});
 
 async function openSurfacePanel(page: Page): Promise<void> {
-	await page.getByRole('button', { name: 'Table surface', exact: true }).click();
+	await togglePanel(page, 'Table surface');
 	await expect(page.getByLabel('Cut following this map')).toBeVisible();
 }
 
@@ -47,7 +47,7 @@ test('follows a table entered by hand, and blocks export on a reading that canno
 
 	await page.getByLabel('Z at X23.5 Y23.5').fill('0.04');
 	await expect(page.getByRole('button', { name: 'G-code' })).toBeEnabled();
-	await page.getByRole('button', { name: 'Table surface', exact: true }).click();
+	await togglePanel(page, 'Table surface');
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'G-code' }).click();
 	const program = await readFile((await (await download).path())!, 'utf8');
@@ -83,7 +83,7 @@ test('keeps the map across a reload, and leaves programs alone while it is off',
 	await expect(page.getByLabel('Z at X12 Y12')).toHaveValue('0.01');
 	await expect(page.getByLabel('Cut following this map')).not.toBeChecked();
 
-	await page.getByRole('button', { name: 'Table surface', exact: true }).click();
+	await togglePanel(page, 'Table surface');
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'G-code' }).click();
 	const program = await readFile((await (await download).path())!, 'utf8');

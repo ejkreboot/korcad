@@ -44,12 +44,24 @@ export function createFlatPartsCanvas(editor: EditorState, tools: ToolState): Ca
 		return {
 			move(current: Point) {
 				if (handle) {
-					const resized = resizeEntityBox(original, handle, current, tools.snapEnabled);
+					const resized = resizeEntityBox(
+						original,
+						handle,
+						current,
+						tools.snapEnabled,
+						editor.design.stock
+					);
 					const { factor, anchor } = proportionalResize(original, resized, handle);
 					actions.previewEntities(groupChanges(carried, anchor, factor));
 					return;
 				}
-				const moved = moveEntityBox(original, stock, current, tools.snapEnabled);
+				const moved = moveEntityBox(
+					original,
+					stock,
+					current,
+					tools.snapEnabled,
+					editor.design.stock
+				);
 				actions.previewEntities(
 					groupChanges(carried, original, 1, { x: moved.x - original.x, y: moved.y - original.y })
 				);
@@ -75,7 +87,13 @@ export function createFlatPartsCanvas(editor: EditorState, tools: ToolState): Ca
 						actions.previewEntities([
 							{
 								id: entity.id,
-								values: resizeEntityBox(original, handle, current, tools.snapEnabled)
+								values: resizeEntityBox(
+									original,
+									handle,
+									current,
+									tools.snapEnabled,
+									editor.design.stock
+								)
 							}
 						]);
 					}
@@ -84,7 +102,13 @@ export function createFlatPartsCanvas(editor: EditorState, tools: ToolState): Ca
 			const carried = actions.holesInside(entity);
 			return {
 				move(current: Point) {
-					const moved = moveEntityBox(original, stock, current, tools.snapEnabled);
+					const moved = moveEntityBox(
+						original,
+						stock,
+						current,
+						tools.snapEnabled,
+						editor.design.stock
+					);
 					const dx = moved.x - original.x;
 					const dy = moved.y - original.y;
 					actions.previewEntities([

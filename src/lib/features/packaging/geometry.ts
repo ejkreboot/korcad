@@ -6,13 +6,15 @@ import {
 	line,
 	ownerGroup,
 	pocketOwner,
+	SQUARE,
 	type PathMeta
 } from './paths.js';
+import type { NetPanel } from '$lib/core/fold/net.js';
 import { arcPoints, point, type Point } from '$lib/core/geometry/primitives.js';
-import { shapeOutline, splitSide } from '$lib/core/geometry/outline.js';
+import { shapeCurves, shapeOutline, splitSide } from '$lib/core/geometry/outline.js';
 import { clamp } from '$lib/core/units.js';
 import { flatPanel, bendDeduction, type FoldSettings } from './fold.js';
-import type { Side } from '$lib/core/design/types.js';
+import type { Curve, Side } from '$lib/core/design/types.js';
 import type { Pocket } from './types.js';
 
 type Bounds = {
@@ -178,6 +180,23 @@ export function cutoutPoints(pocket: Pocket): Point[] {
 	);
 }
 
+/** The circles a routed opening is drawn on: its shape's own, and those of its finger pulls. */
+export function openingCurves(pocket: Pocket): Curve[] {
+	if (pocket.shape === 'profile') return [];
+	if (pocket.shape !== 'rectangle') return shapeCurves(pocket.shape, pocket, pocket.cornerRadius);
+	const { x, y, w, h, pulls } = pocket;
+	const centres: Readonly<Record<Side, Point>> = {
+		bottom: point(x + w / 2, y),
+		right: point(x + w, y + h / 2),
+		top: point(x + w / 2, y + h),
+		left: point(x, y + h / 2)
+	};
+	return SIDES.filter((side) => pulls[side]).map((side) => ({
+		center: centres[side],
+		radius: pocket.pullDiameter / 2
+	}));
+}
+
 const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left'];
 
 /**
@@ -291,6 +310,107 @@ export function pocketPaths(nominalPocket: Pocket, settings: FoldSettings): Desi
 	return paths.filter((path) =>
 		path.points.every((pt) => Number.isFinite(pt.x) && Number.isFinite(pt.y))
 	);
+}
+
+/**
+ * The flaps folded out of an opening, hanging from the panel `parent` it is cut
+ * into. Each is what the cuts in `pocketPaths` leave between two corner
+ * reliefs, so a flap is cut back beside a side that also folds.
+ */
+export function pocketPanels(
+	nominalPocket: Pocket,
+	parent: string,
+	settings: FoldSettings
+): NetPanel[] {
+	const p = flatPocket(nominalPocket, settings);
+	if (p.shape !== 'rectangle') return [];
+	const r = Math.max(p.relief * 0.8, 0.5);
+	const reach = p.wallDepth + (p.flangeEnabled ? Math.max(0, p.flange) : 0);
+	const right = p.x + p.w;
+	const top = p.y + p.h;
+	const sides: Readonly<
+		Record<Side, { a: Point; along: Point; into: Point; length: number; before: Side; after: Side }>
+	> = {
+		bottom: {
+			a: point(p.x, p.y),
+			along: point(1, 0),
+			into: point(0, 1),
+			length: p.w,
+			before: 'left',
+			after: 'right'
+		},
+		right: {
+			a: point(right, p.y),
+			along: point(0, 1),
+			into: point(-1, 0),
+			length: p.h,
+			before: 'bottom',
+			after: 'top'
+		},
+		top: {
+			a: point(right, top),
+			along: point(-1, 0),
+			into: point(0, -1),
+			length: p.w,
+			before: 'right',
+			after: 'left'
+		},
+		left: {
+			a: point(p.x, top),
+			along: point(0, -1),
+			into: point(1, 0),
+			length: p.h,
+			before: 'top',
+			after: 'bottom'
+		}
+	};
+	return SIDES.flatMap((side): NetPanel[] => {
+		if (!p.sides[side]) return [];
+		const { a, along, into, length, before, after } = sides[side];
+		/** A point `s` along the side and `d` into the opening. */
+		const at = (s: number, d: number) =>
+			point(a.x + along.x * s + into.x * d, a.y + along.y * s + into.y * d);
+		// Where a neighbour folds too, the relief between them runs off at its own depth.
+		const start = (d: number) => r + (p.sides[before] ? d : 0);
+		const end = (d: number) => length - r - (p.sides[after] ? d : 0);
+		if (end(reach) <= start(reach)) return [];
+		const strip = (from: number, to: number): Point[] => [
+			at(start(from), from),
+			at(end(from), from),
+			at(end(to), to),
+			at(start(to), to)
+		];
+		const id = `${parent}/${nominalPocket.id}/${side}`;
+		const wall = strip(0, p.wallDepth);
+		const radius = p.pullDiameter / 2;
+		const depth = clamp(p.pullDepth, 1, Math.max(1, p.wallDepth - p.relief / 2));
+		const notched = [
+			wall[0]!,
+			at(length / 2 - radius, 0),
+			at(length / 2 - radius, depth),
+			at(length / 2 + radius, depth),
+			at(length / 2 + radius, 0),
+			...wall.slice(1)
+		];
+		const panels: NetPanel[] = [
+			{
+				id,
+				outline: wall,
+				hinge: { parent, a: wall[0]!, b: wall[1]!, role: 'top-fold', bend: SQUARE },
+				...(p.pulls[side] && radius > 0 ? { solid: [notched] } : {})
+			}
+		];
+		if (reach > p.wallDepth) {
+			const flange = strip(p.wallDepth, reach);
+			panels.push({
+				id: `${id}/flange`,
+				outline: flange,
+				hinge: { parent: id, a: flange[0]!, b: flange[1]!, role: 'flange-fold', bend: SQUARE },
+				lift: 0.5
+			});
+		}
+		return panels;
+	});
 }
 
 /** The outline an opening removes from its board: its full box, finger pulls included. */

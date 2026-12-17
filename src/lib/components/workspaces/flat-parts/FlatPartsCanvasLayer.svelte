@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { SHEET } from '$lib/core/constants.js';
 	import { flatPartsActions } from '$lib/features/flat-parts/actions.js';
 	import { entityOutline } from '$lib/features/flat-parts/geometry.js';
 	import { flatPartsLabels } from '$lib/features/flat-parts/workspace.js';
@@ -66,6 +65,8 @@
 	{/if}
 {:else if plane === 'labels'}
 	{#each labels as label, index (index)}
-		<text class="component-label" x={label.x} y={SHEET - label.y}>{label.name}</text>
+		<text class="component-label" x={label.x} y={editor.design.stock.sheetHeight - label.y}
+			>{label.name}</text
+		>
 	{/each}
 {/if}

@@ -1,3 +1,4 @@
+import { SHEET } from '$lib/core/constants.js';
 import type { FabricationMode, MachineProfile, StockSettings } from './types.js';
 
 /**
@@ -42,7 +43,8 @@ export function createDefaultMachineProfile(
 		overcut: 1.5,
 		cornerStep: 10,
 		bitWidth: 6.35,
-		spindleSpeed: 18000
+		spindleSpeed: 18000,
+		arcMoves: false
 	};
 }
 
@@ -67,8 +69,9 @@ export function createDefaultStock(): StockSettings {
 	return {
 		units: 'in',
 		material: 3,
-		boardFinish: 'kraft',
 		grainDirection: 'y',
+		sheetWidth: SHEET,
+		sheetHeight: SHEET,
 		minimumWeb: 6,
 		tabWidth: 5,
 		tabCount: 2,

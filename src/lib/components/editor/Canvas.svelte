@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { SHEET } from '$lib/core/constants.js';
 	import { dimensionLines, guideCorner, NO_ANNOTATIONS } from '$lib/core/design/dimensions.js';
 	import { clamp, snap } from '$lib/core/units.js';
 	import { point, type Point } from '$lib/core/geometry/primitives.js';
@@ -9,6 +8,7 @@
 		horizontalGridLines,
 		verticalGridLines,
 		viewBoxAttr,
+		type Anchor,
 		wheelWidth
 	} from '$lib/editor/viewport.js';
 	import type { EditorState } from '$lib/editor/state.svelte.js';
@@ -50,6 +50,10 @@
 	let gesture: { pointerId: number; active: CanvasGesture } | null = null;
 
 	const design = $derived(editor.design);
+	const sheetWidth = $derived(design.stock.sheetWidth);
+	const sheetHeight = $derived(design.stock.sheetHeight);
+
+	$effect(() => tools.setSheet({ sheetWidth, sheetHeight }));
 	const ui = $derived(workspaceUi(editor.workspace.id));
 	const controller = $derived(ui.canvasController(editor, tools));
 	const screenUnit = $derived(1 / tools.scale);
@@ -76,8 +80,8 @@
 		const local = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse());
 		const snapping = tools.snapEnabled;
 		return point(
-			snap(clamp(local.x, 0, SHEET), snapping),
-			snap(clamp(SHEET - local.y, 0, SHEET), snapping)
+			snap(clamp(local.x, 0, sheetWidth), snapping),
+			snap(clamp(sheetHeight - local.y, 0, sheetHeight), snapping)
 		);
 	}
 
@@ -137,8 +141,52 @@
 
 	// ---- pointer handling --------------------------------------------------
 
+	/** Fingers on the sheet, by pointer. Two of them move and scale the view, whatever tool is armed. */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- only pointer handlers read it
+	const touches = new Map<number, Anchor>();
+
+	const anchorOf = (event: PointerEvent): Anchor => {
+		const rect = svg!.getBoundingClientRect();
+		return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+	};
+
+	/** Follows a finger, and says whether the pair it is one of has taken the gesture over. */
+	function pinch(event: PointerEvent): boolean {
+		const last = touches.get(event.pointerId);
+		if (!last || !svg) return false;
+		const next = anchorOf(event);
+		touches.set(event.pointerId, next);
+		if (touches.size !== 2) return false;
+		const other = [...touches].find(([id]) => id !== event.pointerId)![1];
+		const spread = (a: Anchor, b: Anchor) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+		const scale = svg.getScreenCTM()?.a || 1;
+		// The finger that moved carries the middle of the pair half as far.
+		tools.setView({
+			...tools.view,
+			x: tools.view.x - (next.x - last.x) / 2 / scale,
+			y: tools.view.y - (next.y - last.y) / 2 / scale
+		});
+		tools.zoomAt((tools.view.w * spread(last, other)) / spread(next, other), {
+			x: (next.x + other.x) / 2,
+			y: (next.y + other.y) / 2
+		});
+		return true;
+	}
+
 	function handlePointerDown(event: PointerEvent): void {
 		if (pan) return;
+		if (event.pointerType === 'touch' && svg) {
+			touches.set(event.pointerId, anchorOf(event));
+			if (touches.size === 2) {
+				// What the first finger began was the start of this, not a drawing.
+				draft = null;
+				if (gesture) {
+					gesture = null;
+					editor.commit();
+				}
+				return;
+			}
+		}
 		if (event.button === 1 || (event.button === 0 && tools.panArmed)) {
 			event.preventDefault();
 			pan = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY };
@@ -183,6 +231,7 @@
 	}
 
 	function handlePointerMove(event: PointerEvent): void {
+		if (pinch(event)) return;
 		if (pan && event.pointerId === pan.pointerId) {
 			const ctm = svg?.getScreenCTM();
 			const scale = ctm?.a || 1;
@@ -209,6 +258,7 @@
 	}
 
 	function handlePointerUp(event: PointerEvent): void {
+		touches.delete(event.pointerId);
 		if (pan && event.pointerId === pan.pointerId) {
 			pan = null;
 			return;
@@ -231,7 +281,7 @@
 		if (!svg) return;
 		const rect = svg.getBoundingClientRect();
 		tools.setViewportBox(rect);
-		tools.zoomAt(wheelWidth(tools.view, event.deltaY, event.deltaMode), {
+		tools.zoomAt(wheelWidth(tools.view, event.deltaY, event.deltaMode, design.stock), {
 			x: event.clientX - rect.left,
 			y: event.clientY - rect.top
 		});
@@ -294,24 +344,24 @@
 		onauxclick={(event) => event.button === 1 && event.preventDefault()}
 	>
 		<!-- One flip, so everything below is authored in CAM coordinates. -->
-		<g transform="translate(0 {SHEET}) scale(1 -1)">
-			<rect class="sheet-outline" x="0" y="0" width={SHEET} height={SHEET} />
+		<g transform="translate(0 {sheetHeight}) scale(1 -1)">
+			<rect class="sheet-outline" x="0" y="0" width={sheetWidth} height={sheetHeight} />
 
-			{#each verticalGridLines(tools.view, tools.viewportBox) as line (line.index)}
+			{#each verticalGridLines(tools.view, tools.viewportBox, design.stock) as line (line.index)}
 				<line
 					class="grid-line {gridLineKind(line.position)}"
 					x1={line.position}
 					y1="0"
 					x2={line.position}
-					y2={SHEET}
+					y2={sheetHeight}
 				/>
 			{/each}
-			{#each horizontalGridLines(tools.view, tools.viewportBox) as line (line.index)}
+			{#each horizontalGridLines(tools.view, tools.viewportBox, design.stock) as line (line.index)}
 				<line
 					class="grid-line {gridLineKind(line.position)}"
 					x1="0"
 					y1={line.position}
-					x2={SHEET}
+					x2={sheetWidth}
 					y2={line.position}
 				/>
 			{/each}
@@ -393,8 +443,14 @@
 			{/if}
 
 			{#if tools.cursor}
-				<line class="cursor-guide" x1="0" y1={tools.cursor.y} x2={SHEET} y2={tools.cursor.y} />
-				<line class="cursor-guide" x1={tools.cursor.x} y1="0" x2={tools.cursor.x} y2={SHEET} />
+				<line class="cursor-guide" x1="0" y1={tools.cursor.y} x2={sheetWidth} y2={tools.cursor.y} />
+				<line
+					class="cursor-guide"
+					x1={tools.cursor.x}
+					y1="0"
+					x2={tools.cursor.x}
+					y2={sheetHeight}
+				/>
 			{/if}
 
 			<circle class="origin" cx="0" cy="0" r={3.4 * screenUnit} />
@@ -404,11 +460,13 @@
 		{#each annotations.guides as guide (guide.name)}
 			{@const corner = guideCorner(guide)}
 			{#if corner}
-				<text class="guide-name" x={corner.x} y={SHEET - corner.y} dy="-0.5em">{guide.name}</text>
+				<text class="guide-name" x={corner.x} y={sheetHeight - corner.y} dy="-0.5em"
+					>{guide.name}</text
+				>
 			{/if}
 		{/each}
 		{#each measured as item, index (index)}
-			{@const y = SHEET - item.middle.y}
+			{@const y = sheetHeight - item.middle.y}
 			<text
 				class="dimension-text"
 				x={item.middle.x}

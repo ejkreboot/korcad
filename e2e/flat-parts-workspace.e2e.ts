@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { gotoEditor, readDraft } from './helpers.js';
+import { gotoEditor, readDraft, togglePanel } from './helpers.js';
 
 /**
  * The Flat Parts workspace in the browser: a sheet chosen when it is added brings
@@ -67,7 +67,7 @@ test('a part with a hole exports one cut program, the hole first', async ({ page
 	await expect(page.getByRole('heading', { name: 'Part 1' })).toBeVisible();
 	await draw(page, 'Hole', /^Hole/, [0.35, 0.45], [0.45, 0.55]);
 	await expect(page.getByRole('heading', { name: 'Hole 1' })).toBeVisible();
-	await expect(page.locator('.status.ok')).toContainText('geometry valid');
+	await expect(page.locator('.status.ok')).toContainText('No problems found');
 
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'G-code' }).click();
@@ -110,7 +110,7 @@ test('a freeform part is clicked out a corner at a time and closes on its first'
 	await expect(page.getByRole('heading', { name: 'Part 1' })).toBeVisible();
 	await expect(page.getByText('Part · Freeform outline')).toBeVisible();
 	await expect(page.locator('.outline-vertex')).toHaveCount(0);
-	await expect(page.locator('.status.ok')).toContainText('geometry valid');
+	await expect(page.locator('.status.ok')).toContainText('No problems found');
 
 	const design = (await readDraft(page))!;
 	const flatParts = (
@@ -156,10 +156,10 @@ test('moving a part carries its hole, as one undo step', async ({ page }) => {
 test('a routed part keeps bridge holding tabs unless they are turned off', async ({ page }) => {
 	await gotoEditor(page);
 	await addFlatPartsSheet(page);
-	await page.getByRole('button', { name: 'Tool', exact: true }).click();
+	await togglePanel(page, 'Tool');
 	await page.getByLabel('Fabrication').selectOption('router');
 	// Collapse it again, so the canvas is where the drag expects it.
-	await page.getByRole('button', { name: 'Tool', exact: true }).click();
+	await togglePanel(page, 'Tool');
 
 	// Well inside the sheet: a router's bit runs outside the line, so a part
 	// clamped to the sheet edge would not fit.
@@ -167,7 +167,7 @@ test('a routed part keeps bridge holding tabs unless they are turned off', async
 	await expect(page.getByRole('heading', { name: 'Part 1' })).toBeVisible();
 	await expect(page.getByLabel('Holding tabs')).toHaveValue('4');
 	await expect(page.locator('.tab-mark')).toHaveCount(4);
-	await expect(page.locator('.status.ok')).toContainText('geometry valid');
+	await expect(page.locator('.status.ok')).toContainText('No problems found');
 
 	const exported = async () => {
 		const download = page.waitForEvent('download');

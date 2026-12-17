@@ -15,7 +15,7 @@
 		enclosureFromCatalog,
 		enclosureName,
 		fitInsert,
-		insertBounds
+		packedBounds
 	} from '$lib/features/packaging/enclosure.js';
 	import type { Enclosure, EnclosureStyle } from '$lib/features/packaging/types.js';
 	import type { EditorState } from '$lib/editor/state.svelte.js';
@@ -30,7 +30,8 @@
 	const units = $derived(editor.design.stock.units);
 	const unitLabel = $derived(units === 'in' ? 'in' : 'mm');
 
-	const insert = $derived(insertBounds(editor.design));
+	/** The insert and what stands in it, since the box has to take both. */
+	const insert = $derived(packedBounds(editor.design));
 	const insertSize = $derived({
 		x: insert.max.x - insert.min.x,
 		y: insert.max.y - insert.min.y,
@@ -242,7 +243,15 @@
 			<p class="note">The insert goes in, with less than the clearance you asked for.</p>
 		{/if}
 
-		<button class="button" onclick={() => actions.sizeDeckToEnclosure()}>Size deck to box</button>
+		<div class="actions">
+			<button class="button" onclick={() => actions.sizeDeckToEnclosure()}>Size deck to box</button>
+			<button
+				class="button"
+				disabled={actions.view.fabricationMode === 'router'}
+				title="Add the flat pattern of a box this size, to cut instead of buying it"
+				onclick={() => box && actions.cutEnclosure(box)}>Cut this box yourself</button
+			>
+		</div>
 
 		{#if box.model !== null}
 			<p class="note">
@@ -257,6 +266,12 @@
 </CollapsiblePanel>
 
 <style>
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
 	.spaced {
 		margin-top: 12px;
 	}

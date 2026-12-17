@@ -189,3 +189,40 @@
   22 stage=1 sources=1 roles=central-cutout
   23 stage=2 sources=28 roles=riser-bottom-flange,riser-corner-tab,riser-wall-edge
   24 stage=2 sources=20 roles=tray-flange-edge,tray-wall-edge
+
+# template-mailer / sheet deck / crease (topology-aware)
+  00 stage=0 sources=1 roles=template-fold-foot-bottom
+  01 stage=0 sources=1 roles=template-fold-foot-top
+
+# template-mailer / sheet deck / cut (topology-aware)
+  00 stage=0 sources=1 roles=perimeter-flange-fold
+  01 stage=0 sources=1 roles=perimeter-flange-fold
+  02 stage=0 sources=1 roles=perimeter-flange-fold
+  03 stage=0 sources=1 roles=perimeter-flange-fold
+  04 stage=0 sources=1 roles=perimeter-deck-fold
+  05 stage=0 sources=1 roles=perimeter-deck-fold
+  06 stage=0 sources=1 roles=perimeter-deck-fold
+  07 stage=0 sources=1 roles=perimeter-deck-fold
+  08 stage=0 sources=1 roles=template-fold-end-left-tab-right
+  09 stage=0 sources=1 roles=template-fold-back
+  10 stage=0 sources=1 roles=template-fold-end-right
+  11 stage=0 sources=1 roles=template-fold-end-right-tab-right
+  12 stage=0 sources=1 roles=template-fold-front
+  13 stage=0 sources=1 roles=template-fold-end-left-tab-left
+  14 stage=0 sources=1 roles=template-fold-end-left
+  15 stage=0 sources=1 roles=template-fold-tuck
+  16 stage=0 sources=1 roles=template-fold-lid
+  17 stage=0 sources=1 roles=template-fold-end-right-tab-left
+  18 stage=0 sources=1 roles=template-fold-leg-top
+  19 stage=0 sources=1 roles=template-fold-leg-bottom
+  20 stage=2 sources=1 roles=template-outline
+  21 stage=2 sources=1 roles=template-outline
+  22 stage=4 sources=7 roles=exterior,perimeter-corner-clearance,perimeter-flange-chamfer,perimeter-side
+  23 stage=4 sources=1 roles=exterior
+  24 stage=4 sources=8 roles=exterior,perimeter-corner-clearance,perimeter-flange-chamfer,perimeter-side
+  25 stage=4 sources=1 roles=exterior
+  26 stage=4 sources=8 roles=exterior,perimeter-corner-clearance,perimeter-flange-chamfer,perimeter-side
+  27 stage=4 sources=1 roles=exterior
+  28 stage=4 sources=8 roles=exterior,perimeter-corner-clearance,perimeter-flange-chamfer,perimeter-side
+  29 stage=4 sources=1 roles=exterior
+  30 stage=4 sources=1 roles=exterior

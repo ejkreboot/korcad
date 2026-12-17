@@ -9,10 +9,13 @@ import {
 import { foldedDesign } from '../../support/designs.js';
 
 describe("a design's material preset", () => {
-	it("holds packaging's fold allowance only when the design has packaging", () => {
+	it("holds packaging's board and fold allowance only when the design has packaging", () => {
 		const packaging = materialPreset(foldedDesign(), null);
 		expect(Object.keys(packaging.workspaces)).toEqual(['packaging']);
 		expect(Object.keys(packaging.workspaces.packaging ?? {}).sort()).toEqual([
+			'boardInside',
+			'boardOutside',
+			'boardType',
 			'foldCompensation',
 			'foldDeduction',
 			'foldKFactor',
@@ -62,7 +65,13 @@ describe("a design's material preset", () => {
 			...design.workspaces.packaging,
 			...preset.workspaces.packaging
 		});
-		expect(materialPreset(next, null)).toEqual(preset);
+		// A preset from before boards had names leaves the design's board alone.
+		expect(materialPreset(next, null).workspaces.packaging).toEqual({
+			...preset.workspaces.packaging,
+			boardType: 'b-flute',
+			boardOutside: '#b99b70',
+			boardInside: '#b99b70'
+		});
 	});
 
 	it('gives a design without packaging no packaging data', () => {

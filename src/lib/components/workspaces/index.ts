@@ -93,6 +93,12 @@ export type WorkspaceUi = {
 	readonly MaterialFields?: Component<EditorProps>;
 	/** A sentence appended to the Material panel's help. */
 	readonly materialHelp?: string;
+	/** A way to begin a project from what it is for, when the workspace has one. */
+	readonly starter?: {
+		readonly label: string;
+		readonly description: string;
+		readonly Form: Component<EditorProps & { onDone: () => void }>;
+	};
 	readonly CanvasLayer: Component<CanvasLayerProps>;
 	canvasController(editor: EditorState, tools: ToolState): CanvasController;
 	/** Present exactly when the workspace has the `assembly` capability. */

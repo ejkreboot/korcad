@@ -6,6 +6,7 @@ import {
 	pocketGroupBox,
 	releaseSheet,
 	removePocket,
+	removePart,
 	removePocketGroup,
 	removeSupport,
 	rotatePocket,
@@ -20,6 +21,8 @@ import { resolveSupportHeights } from './levels.js';
 import { allGeometry } from './model.js';
 import { importSvgOpenings } from './import.js';
 import { PACKAGING_MATERIAL } from './material.js';
+import { addPart, partBounds } from './parts.js';
+import { parseTemplateFile, templateFor, TEMPLATES } from './templates.js';
 import { normalizePackaging } from './normalize.js';
 import { CUTOUT_PRESETS, SUPPORT_PRESETS } from './presets.js';
 import { pocketSheetId } from './regions.js';
@@ -55,6 +58,18 @@ export function pocketLabels(
 	return [...single, ...groups];
 }
 
+/** Parts from templates are labelled inside the lower-left of their first panel, which is always board. */
+export function partLabels(design: DesignState, sheetId: string): (SvgLabel & { key: string })[] {
+	return packagingSheetView(design, sheetId)
+		.parts.filter((part) => part.sheetId === sheetId)
+		.map((part) => ({
+			key: `part-${part.id}`,
+			name: part.name,
+			x: part.flatX + 5 + (part.turned ? -30 : 0) + (part.labelOffset?.x ?? 0),
+			y: part.flatY + 6 - (part.labelOffset?.y ?? 0)
+		}));
+}
+
 function labels(design: DesignState, sheetId: string): SvgLabel[] {
 	const view = packagingSheetView(design, sheetId);
 	return [
@@ -68,7 +83,8 @@ function labels(design: DesignState, sheetId: string): SvgLabel[] {
 					x: bounds.left + 5 + (support.labelOffset?.x ?? 0),
 					y: bounds.top - 9 - (support.labelOffset?.y ?? 0)
 				};
-			})
+			}),
+		...partLabels(design, sheetId).map(({ name, x, y }) => ({ name, x, y }))
 	];
 }
 
@@ -78,6 +94,7 @@ function selectionExists(design: DesignState, selection: Selection): boolean {
 	if (selection.kind === 'pocket') return data.pockets.some((pocket) => pocket.id === selection.id);
 	if (selection.kind === 'pocket-group') return pocketGroupBox(design, selection.id) !== null;
 	if (selection.kind === 'enclosure') return data.enclosure !== null;
+	if (selection.kind === 'part') return data.parts.some((part) => part.id === selection.id);
 	if (selection.kind === 'support') {
 		return data.supports.some((support) => support.id === selection.id);
 	}
@@ -102,6 +119,7 @@ function removeSelection(design: DesignState, selection: Selection): DesignState
 	if (selection.kind === 'pocket-group') return removePocketGroup(design, selection.id);
 	if (selection.kind === 'pocket') return removePocket(design, selection.id);
 	if (selection.kind === 'support') return removeSupport(design, selection.id);
+	if (selection.kind === 'part') return removePart(design, selection.id);
 	if (selection.kind === 'enclosure') return setPackagingValues(design, { enclosure: null });
 	return design;
 }
@@ -129,6 +147,10 @@ function selectionBounds(design: DesignState, selection: Selection, sheetId: str
 			? { left: pocket.x, right: pocket.x + pocket.w, bottom: pocket.y, top: pocket.y + pocket.h }
 			: null;
 	}
+	if (selection.kind === 'part') {
+		const part = view.parts.find((candidate) => candidate.id === selection.id);
+		return part?.sheetId === sheetId ? partBounds(view, part) : null;
+	}
 	const support = view.supports.find((candidate) => candidate.id === selection.id);
 	if (!support) return null;
 	if (support.sheetId === sheetId) return riserFlatBounds(support, view);
@@ -137,6 +159,13 @@ function selectionBounds(design: DesignState, selection: Selection, sheetId: str
 	const bottom = view.deckY + support.assemblyY;
 	return { left, right: left + support.w, bottom, top: bottom + support.d };
 }
+
+/** What adding a part hands back: the document showing the sheet it landed on, and the part selected. */
+const placedPart = ({ design, part }: ReturnType<typeof addPart>) => ({
+	design: { ...design, activeSheetId: part.sheetId },
+	selection: { kind: 'part', id: part.id },
+	notice: `Added ${part.name}.`
+});
 
 export const PACKAGING_WORKSPACE: Workspace<'packaging'> = {
 	id: 'packaging',
@@ -161,6 +190,18 @@ export const PACKAGING_WORKSPACE: Workspace<'packaging'> = {
 			icon: 'upload_file',
 			accept: '.svg,image/svg+xml',
 			read: importSvgOpenings
+		},
+		{
+			id: 'template',
+			toolId: 'template',
+			label: 'Open template',
+			description: 'A box or insert style from a file',
+			icon: 'upload_file',
+			accept: '.json,.korcad-template.json,application/json',
+			read(design, _sheetId, text) {
+				const added = addPart(design, parseTemplateFile(text), () => crypto.randomUUID());
+				return placedPart(added);
+			}
 		}
 	],
 	tools: [
@@ -182,16 +223,37 @@ export const PACKAGING_WORKSPACE: Workspace<'packaging'> = {
 				machine.fabricationMode === 'router'
 					? 'Supports are folded parts; switch to drag knife to add them'
 					: null
+		},
+		{
+			id: 'template',
+			label: 'Template',
+			title: 'Add a box or insert from a template',
+			icon: 'inventory_2',
+			presets: TEMPLATES.map((template) => ({
+				id: template.id,
+				label: template.name,
+				description: template.description,
+				icon: template.category === 'box' ? ('inventory_2' as const) : ('stairs_2' as const),
+				gesture: 'place' as const
+			})),
+			unavailable: (machine) =>
+				machine.fabricationMode === 'router'
+					? 'Templates are folded parts; switch to drag knife to add them'
+					: null
 		}
 	],
+	place(design, presetId) {
+		const template = templateFor([], presetId);
+		return template && placedPart(addPart(design, template, () => crypto.randomUUID()));
+	},
 	normalize: normalizePackaging,
 	// A document's first packaging sheet is its deck.
 	defaults: (sheetId) => createDefaultPackaging(sheetId),
 	reconcile: resolveSupportHeights,
 	geometry: allGeometry,
 	validate,
-	assembly: (design, selection, { enclosureOpen }) =>
-		buildBoxedAssembly(design, selection?.kind === 'support' ? selection.id : null, enclosureOpen),
+	assembly: (design, selection, view) =>
+		buildBoxedAssembly(design, selection?.kind === 'support' ? selection.id : null, view),
 	gcodeOptions: (design, sheetId) => ({
 		headerNotes: packagingHeaderNotes(packagingSheetView(design, sheetId))
 	}),

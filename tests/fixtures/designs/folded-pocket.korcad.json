@@ -7,8 +7,9 @@
     "stock": {
       "units": "in",
       "material": 3,
-      "boardFinish": "kraft",
       "grainDirection": "y",
+      "sheetWidth": 609.5999999999999,
+      "sheetHeight": 609.5999999999999,
       "minimumWeb": 6,
       "tabWidth": 5,
       "tabCount": 2,
@@ -36,7 +37,8 @@
         "overcut": 1.5,
         "cornerStep": 10,
         "bitWidth": 6.35,
-        "spindleSpeed": 18000
+        "spindleSpeed": 18000,
+        "arcMoves": false
       }
     ],
     "sheets": [
@@ -86,6 +88,7 @@
             "cornerRadius": 6.35,
             "profile": null,
             "groupId": null,
+            "productId": null,
             "x": 135.6,
             "y": 119,
             "w": 254.7,
@@ -114,7 +117,15 @@
         ],
         "pocketGroups": [],
         "supports": [],
-        "enclosure": null
+        "enclosure": null,
+        "board": {
+          "type": "b-flute",
+          "outside": "#b99b70",
+          "inside": "#b99b70"
+        },
+        "products": [],
+        "parts": [],
+        "templates": []
       }
     }
   }

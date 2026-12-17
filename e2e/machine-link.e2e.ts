@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { gotoEditor } from './helpers.js';
+import { gotoEditor, togglePanel } from './helpers.js';
 
 /**
  * Jogging and probing the table over USB serial. There is no machine in CI, so
@@ -114,7 +114,7 @@ test('jogs, goes to a grid point, probes it into the map, and stops', async ({ p
 	await fakeSerial(page);
 	await gotoEditor(page);
 
-	await page.getByRole('button', { name: 'Machine', exact: true }).click();
+	await togglePanel(page, 'Machine');
 	await page.getByRole('button', { name: 'Connect' }).click();
 	// The document is in inches: work X100 Y100 Z45 mm.
 	await expect(page.locator('.machine-state')).toContainText('Idle');
@@ -126,7 +126,7 @@ test('jogs, goes to a grid point, probes it into the map, and stops', async ({ p
 	await page.getByRole('button', { name: 'Jog Z−' }).click();
 	await expect(page.locator('.machine-state')).toContainText('Z0.7717 in');
 
-	await page.getByRole('button', { name: 'Table surface', exact: true }).click();
+	await togglePanel(page, 'Table surface');
 	await page.getByLabel('Z at X23.5 Y0.5').focus();
 	const go = page.getByRole('button', { name: 'Go to point' });
 	// Nothing goes to a point before the origin is confirmed.
@@ -188,10 +188,10 @@ test('finishes the points a run of Probe every point stopped short of', async ({
 		(window as unknown as { grblFailProbes: number[] }).grblFailProbes.push(3)
 	);
 
-	await page.getByRole('button', { name: 'Machine', exact: true }).click();
+	await togglePanel(page, 'Machine');
 	await page.getByRole('button', { name: 'Connect' }).click();
 	await expect(page.locator('.machine-state')).toContainText('Idle');
-	await page.getByRole('button', { name: 'Table surface', exact: true }).click();
+	await togglePanel(page, 'Table surface');
 	await page.getByLabel('Columns').selectOption('2');
 	await page.getByLabel('Rows').selectOption('2');
 	const origin = page.getByLabel(/X0 Y0 is the sheet's lower-left corner/);
@@ -221,10 +221,10 @@ test("runs the sheet's program once Z0 is set for its tool", async ({ page }) =>
 	await fakeSerial(page);
 	await gotoEditor(page);
 
-	await page.getByRole('button', { name: 'Machine', exact: true }).click();
+	await togglePanel(page, 'Machine');
 	await page.getByRole('button', { name: 'Connect' }).click();
 	await expect(page.locator('.machine-state')).toContainText('Idle');
-	await page.getByRole('button', { name: 'Run', exact: true }).click();
+	await togglePanel(page, 'Run');
 	const prepare = page.getByRole('button', { name: 'Prepare to run' });
 	// Nothing runs before the origin is confirmed.
 	await expect(prepare).toBeDisabled();
@@ -257,7 +257,7 @@ test('shows what running a sheet looks like before a machine is connected, all s
 	page
 }) => {
 	await gotoEditor(page);
-	await page.getByRole('button', { name: 'Run', exact: true }).click();
+	await togglePanel(page, 'Run');
 	await expect(page.getByRole('list', { name: 'Programs' })).toContainText('cut · drag knife');
 	for (const name of ['Prepare to run', 'Touch off here', 'Probe Z0', 'Start cut', 'Pause']) {
 		await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
@@ -271,7 +271,7 @@ test('points to another browser when this one cannot reach a serial port', async
 		Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined });
 	});
 	await gotoEditor(page);
-	await page.getByRole('button', { name: 'Machine', exact: true }).click();
+	await togglePanel(page, 'Machine');
 	await expect(page.getByText('Connecting to the machine needs Chrome or Edge')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Connect' })).toHaveCount(0);
 });

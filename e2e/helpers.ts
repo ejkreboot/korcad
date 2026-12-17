@@ -14,10 +14,19 @@ export const DRAFT_KEY = 'korcad-draft';
  * in `localStorage` is proof the client has mounted.
  */
 export async function gotoEditor(page: Page): Promise<void> {
+	// A first visit opens on the welcome; every test but its own starts past it.
+	await page.addInitScript(() => localStorage.setItem('korcad-visited', '1'));
 	await page.goto('/');
 	await page.waitForFunction((key) => localStorage.getItem(key) !== null, DRAFT_KEY, {
 		timeout: 15_000
 	});
+}
+
+/** Folds a settings panel open or shut, from whichever tab it is in. */
+export async function togglePanel(page: Page, name: string): Promise<void> {
+	const tab = ['Tool', 'Machine', 'Table surface', 'Run'].includes(name) ? 'Make' : 'Design';
+	await page.getByRole('tab', { name: tab, exact: true }).click();
+	await page.getByRole('button', { name, exact: true }).click();
 }
 
 /**

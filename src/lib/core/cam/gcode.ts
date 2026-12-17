@@ -1,5 +1,5 @@
-import { round } from '$lib/core/units.js';
-import type { DesignPath, SheetView } from '$lib/core/design/types.js';
+import { display, round } from '$lib/core/units.js';
+import type { Curve, DesignPath, SheetView } from '$lib/core/design/types.js';
 import { normalizeAngle, point, type Point } from '$lib/core/geometry/primitives.js';
 import {
 	knifeToolpath,
@@ -10,11 +10,15 @@ import {
 	type Operation
 } from './compensation.js';
 import { plannedToolpaths, type RoutingSettings } from './routing.js';
+import { arcMoves, arcWords } from './arcs.js';
 import { bridgeTabbedContour, type ToolpathPoint } from './tabs.js';
 
 export type GcodeSettings = RoutingSettings &
 	Pick<
 		SheetView,
+		| 'units'
+		| 'sheetWidth'
+		| 'sheetHeight'
 		| 'grainDirection'
 		| 'sheets'
 		| 'material'
@@ -26,6 +30,7 @@ export type GcodeSettings = RoutingSettings &
 		| 'tabHeight'
 		| 'passDepth'
 		| 'knifePasses'
+		| 'arcMoves'
 		| 'swivelDepth'
 	>;
 
@@ -112,7 +117,7 @@ export function programSpindle(
  * Emits a G-code program for one operation.
  *
  * Postprocessor assumptions, also stated in the emitted header:
- * - 24 x 24 inch sheet, origin at the lower left, Z zero at the material
+ * - The design's stock sheet, origin at the lower left, Z zero at the material
  *   surface, so all cutting depths are negative.
  * - Millimeters, absolute positioning, XY plane.
  * - The spindle stays off for knife and creasing work and is only started for
@@ -141,6 +146,8 @@ export function programSpindle(
  *   where the bit rises vertically to leave a bridge `tabHeight` above the
  *   underside of the board, then drops back vertically at plunge feed. A pass
  *   that stops above the bridge runs straight over it.
+ * - With `arcMoves` on, a router cuts each curve a path declares as arcs, their
+ *   centres given from where they start (G91.1, which is all GRBL knows).
  * - The program ends with the spindle off, a return to X0 Y0 at safe Z, and M2.
  */
 export function generateGcode(
@@ -172,6 +179,7 @@ export function generateGcode(
 	});
 	const lifted = swivelled && lifts.some((turns) => turns.length > 0);
 
+	const arcs = routing && settings.arcMoves && geometry.some(({ path }) => path.curves?.length);
 	const sheetName =
 		options.sheetLabel ??
 		settings.sheets.find((sheet) => sheet.id === settings.activeSheetId)?.name ??
@@ -181,7 +189,7 @@ export function generateGcode(
 		options.title ?? '; KorCad v1.0',
 		`; Sheet: ${sheetName}`,
 		`; Operation: ${operation}; tool: ${toolDescription}`,
-		'; 24 x 24 inch sheet; origin at lower left; Z zero at material surface',
+		`; ${sheetSize(settings)} sheet; origin at lower left; Z zero at material surface`,
 		`; Grain direction: ${settings.grainDirection}; material thickness: ${round(settings.material)} mm`,
 		...(options.headerNotes ?? []),
 		...(routing
@@ -206,6 +214,7 @@ export function generateGcode(
 					`; Holding tabs: ${round(settings.tabWidth)} mm wide bridges, ${round(settings.tabHeight)} mm thick; break parts free by hand`
 				]
 			: []),
+		...(arcs ? ['; Circular curves are cut as arcs (G2, G3)'] : []),
 		'G21 ; millimeters',
 		'G90 ; absolute positioning',
 		'G17 ; XY plane',
@@ -238,7 +247,8 @@ export function generateGcode(
 			: pts.map((p) => ({ x: p.x, y: p.y, z: -depth }));
 		if (router) {
 			const passes = routing ? passDepths(depth, settings.passDepth) : [depth];
-			lines.push(...passMoves(contour, passes, feed, settings));
+			const curves = (settings.arcMoves && path.curves) || [];
+			lines.push(...passMoves(contour, curves, passes, feed, settings));
 		} else {
 			const passes = path.type === 'cut' ? knifePassDepths(depth, settings.knifePasses) : [depth];
 			const trail = trailingOffset(path, settings, operation);
@@ -251,6 +261,16 @@ export function generateGcode(
 
 	lines.push('', 'M5', 'G0 X0 Y0', `G0 Z${round(settings.safeZ)}`, 'M2', '');
 	return lines.join('\n');
+}
+
+/** The stock in the operator's own units, so it can be checked against the sheet on the table. */
+function sheetSize({
+	units,
+	sheetWidth,
+	sheetHeight
+}: Pick<SheetView, 'units' | 'sheetWidth' | 'sheetHeight'>): string {
+	const size = `${display(sheetWidth, units)} x ${display(sheetHeight, units)}`;
+	return `${size} ${units === 'in' ? 'inch' : 'mm'}`;
 }
 
 function isCut({ path }: { readonly path: DesignPath }): boolean {
@@ -269,6 +289,7 @@ function bridgeTabs(path: DesignPath): readonly Point[] | undefined {
  */
 function passMoves(
 	contour: readonly ToolpathPoint[],
+	curves: readonly Curve[],
 	passes: readonly number[],
 	feed: number,
 	settings: GcodeSettings
@@ -284,18 +305,34 @@ function passMoves(
 		if (pass === 0 || !closed) lines.push(`G0 X${round(start.x)} Y${round(start.y)}`);
 		lines.push(`G1 Z-${round(depth)} F${round(settings.plungeFeed)}`);
 		const floor = (z: number) => Math.max(z, -depth);
+		let level: ToolpathPoint[] = [start];
+		const cutLevel = () => {
+			let from: Point = level[0]!;
+			for (const move of arcMoves(level, curves)) {
+				const words =
+					move.kind === 'arc'
+						? arcWords(from, move)
+						: `G1 X${round(move.to.x)} Y${round(move.to.y)}`;
+				lines.push(`${words} F${round(feed)}`);
+				from = move.to;
+			}
+		};
 		contour.slice(1).forEach((move, index) => {
 			const previous = contour[index]!;
 			if (move.z === previous.z) {
-				lines.push(`G1 X${round(move.x)} Y${round(move.y)} F${round(feed)}`);
+				level.push(move);
 				return;
 			}
+			// The tool stays put while its depth changes, so a new level starts where the last ended.
+			cutLevel();
+			level = [move];
 			if (floor(move.z) === floor(previous.z)) return;
 			const rising = move.z > previous.z;
 			lines.push(
 				`G1 Z${round(floor(move.z))} F${round(settings.plungeFeed)} ; ${rising ? 'holding tab' : 'end of tab'}`
 			);
 		});
+		cutLevel();
 	});
 	return lines;
 }

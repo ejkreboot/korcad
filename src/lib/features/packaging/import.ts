@@ -11,7 +11,6 @@ import {
 import { addPocket, addPocketGroup } from './actions.js';
 import { createPocket } from './defaults.js';
 import type { Pocket } from './types.js';
-import { SHEET } from '$lib/core/constants.js';
 import { openingOutline } from './geometry.js';
 import { hostFor } from './regions.js';
 import { packagingData, packagingView } from './view.js';
@@ -70,7 +69,7 @@ export function importSvgOpenings(
 	const extent = outlineBounds(outer.flatMap((outline) => outline.points));
 	const centre = onDeck
 		? { x: view.deckX + view.deckW / 2, y: view.deckY + view.deckH / 2 }
-		: { x: SHEET / 2, y: SHEET / 2 };
+		: { x: view.sheetWidth / 2, y: view.sheetHeight / 2 };
 	const dx = centre.x - (extent.left + extent.right) / 2;
 	const dy = centre.y - (extent.bottom + extent.top) / 2;
 	const name = drawingName(fileName, 'Imported opening');

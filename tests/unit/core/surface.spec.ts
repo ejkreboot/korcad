@@ -38,11 +38,15 @@ function mapOf(
 	const heights: number[] = [];
 	for (let row = 0; row < rows; row++) {
 		for (let column = 0; column < columns; column++) {
-			const { x, y } = surfaceGridPoint({ columns, rows, inset }, column, row);
+			const { x, y } = surfaceGridPoint(
+				{ width: SHEET, height: SHEET, columns, rows, inset },
+				column,
+				row
+			);
 			heights.push(table(x, y));
 		}
 	}
-	return { enabled: true, columns, rows, inset, heights };
+	return { enabled: true, width: SHEET, height: SHEET, columns, rows, inset, heights };
 }
 
 /** A table 1 mm higher at the back right than at the front left, read from a datum of 5 mm. */
@@ -66,7 +70,15 @@ describe('surface height', () => {
 	});
 
 	it('is bilinear between the four readings around a point', () => {
-		const map: SurfaceMap = { enabled: true, columns: 2, rows: 2, inset: 0, heights: [0, 0, 0, 1] };
+		const map: SurfaceMap = {
+			enabled: true,
+			width: SHEET,
+			height: SHEET,
+			columns: 2,
+			rows: 2,
+			inset: 0,
+			heights: [0, 0, 0, 1]
+		};
 		expect(surfaceHeight(map, SHEET / 2, SHEET / 2)).toBeCloseTo(0.25, 12);
 		expect(surfaceHeight(map, SHEET, SHEET / 2)).toBeCloseTo(0.5, 12);
 	});

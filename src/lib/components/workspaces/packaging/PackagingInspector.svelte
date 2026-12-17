@@ -15,6 +15,8 @@
 	import { packagingActions } from '$lib/features/packaging/actions.js';
 	import type { EditorState } from '$lib/editor/state.svelte.js';
 	import EnclosurePanel from './EnclosurePanel.svelte';
+	import PartPanel from './PartPanel.svelte';
+	import ProductsPanel from './ProductsPanel.svelte';
 
 	/**
 	 * Packaging's selection panels: the selected opening or support, or the deck
@@ -28,6 +30,7 @@
 	const packaging = $derived(actions.view);
 	const units = $derived(design.stock.units);
 	const pocket = $derived(packaging.pockets.find((p) => p.id === actions.selectedPocketId));
+	const part = $derived(packaging.parts.find((p) => p.id === actions.selectedPartId));
 	const support = $derived(packaging.supports.find((r) => r.id === actions.selectedSupportId));
 	const pocketHostName = $derived(
 		pocket ? (regionOf(packaging, pocket.host)?.name ?? 'a missing part') : ''
@@ -152,8 +155,6 @@
 					? 'Locking riser box'
 					: 'Glued riser box';
 </script>
-
-<EnclosurePanel {editor} />
 
 {#if pocketGroup}
 	<section class="panel">
@@ -667,9 +668,11 @@
 			</div>
 		{/if}
 	</section>
+{:else if part}
+	<PartPanel {editor} {part} />
 {:else}
 	<section class="panel">
-		<h2>Stock and top deck</h2>
+		<h2>Deck</h2>
 		<div class="form-grid">
 			<label class="field">
 				Deck X ({unitLabel})
@@ -803,6 +806,9 @@
 		</p>
 	</section>
 {/if}
+
+<ProductsPanel {editor} />
+<EnclosurePanel {editor} />
 
 <style>
 	.host-line {

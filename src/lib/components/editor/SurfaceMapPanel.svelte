@@ -9,6 +9,7 @@
 		SURFACE_GRID_MIN,
 		surfaceGridPoint,
 		surfaceGrid,
+		surfaceAreaValid,
 		surfaceInsetValid,
 		surfaceRange
 	} from '$lib/core/cam/surface.js';
@@ -106,6 +107,13 @@
 		} else {
 			input.value = String(shown(map.inset));
 		}
+	}
+
+	/** Changes how much of the table the grid covers. The heights stay with their points, which move. */
+	function setArea(side: 'width' | 'height', input: HTMLInputElement): void {
+		const size = typed(input.value);
+		if (size !== null && surfaceAreaValid(size)) editor.setSurfaceMap({ ...map, [side]: size });
+		else input.value = String(shown(map[side]));
 	}
 
 	function place(column: number, row: number): string {
@@ -210,6 +218,24 @@
 		Cut following this map
 	</label>
 	<div class="form-grid">
+		<label class="field" title="How much of the table the grid covers, from X0 Y0">
+			Measured width ({unitLabel})
+			<input
+				type="number"
+				step="any"
+				value={shown(map.width)}
+				onchange={(e) => setArea('width', e.currentTarget)}
+			/>
+		</label>
+		<label class="field" title="How much of the table the grid covers, from X0 Y0">
+			Measured depth ({unitLabel})
+			<input
+				type="number"
+				step="any"
+				value={shown(map.height)}
+				onchange={(e) => setArea('height', e.currentTarget)}
+			/>
+		</label>
 		<label class="field">
 			Columns
 			<select

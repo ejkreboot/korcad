@@ -84,3 +84,26 @@
   4x score open role=top-fold owner=pocket stage=0
   4x score open role=tray-flange-fold owner=riser stage=0
   4x score open role=tray-wall-fold owner=riser stage=0
+
+# template-mailer / sheet deck
+  2x cut closed role=template-outline owner=- stage=2
+  12x cut open role=exterior owner=- stage=4
+  8x cut open role=perimeter-corner-clearance owner=- stage=4
+  8x cut open role=perimeter-flange-chamfer owner=- stage=4
+  8x cut open role=perimeter-side owner=- stage=4
+  4x score open role=perimeter-deck-fold owner=- stage=0
+  4x score open role=perimeter-flange-fold owner=- stage=0
+  1x score open role=template-fold-back owner=- stage=0
+  1x score open role=template-fold-end-left owner=- stage=0
+  1x score open role=template-fold-end-left-tab-left owner=- stage=0
+  1x score open role=template-fold-end-left-tab-right owner=- stage=0
+  1x score open role=template-fold-end-right owner=- stage=0
+  1x score open role=template-fold-end-right-tab-left owner=- stage=0
+  1x score open role=template-fold-end-right-tab-right owner=- stage=0
+  1x score open role=template-fold-foot-bottom owner=- stage=0
+  1x score open role=template-fold-foot-top owner=- stage=0
+  1x score open role=template-fold-front owner=- stage=0
+  1x score open role=template-fold-leg-bottom owner=- stage=0
+  1x score open role=template-fold-leg-top owner=- stage=0
+  1x score open role=template-fold-lid owner=- stage=0
+  1x score open role=template-fold-tuck owner=- stage=0

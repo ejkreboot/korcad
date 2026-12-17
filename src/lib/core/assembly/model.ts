@@ -11,7 +11,7 @@ import type { Point } from '$lib/core/geometry/primitives.js';
  * the surface it stands on.
  *
  * The model names no workspace's parts. A workspace maps its own vocabulary
- * onto these forms and materials: packaging's deck is a `plate`, its supports
+ * onto these forms and materials: packaging's deck is `plate` board, its supports
  * are draggable groups of `part` material.
  */
 export type Point3 = { readonly x: number; readonly y: number; readonly z: number };
@@ -21,9 +21,13 @@ export const point3 = (x: number, y: number, z: number): Point3 => ({ x, y, z })
 /**
  * Which surface a part represents, for the viewer's choice of board shade: the
  * main `plate`, a standing or folded `wall`, a `recess` let into the plate,
- * a movable `part`, and the `enclosure` it all goes in.
+ * a movable `part`, the `enclosure` it all goes in, and a `product` it holds,
+ * which is not board at all.
  */
-export type AssemblyMaterial = 'plate' | 'wall' | 'recess' | 'part' | 'enclosure';
+export type AssemblyMaterial = 'plate' | 'wall' | 'recess' | 'part' | 'enclosure' | 'product';
+
+export const UP = point3(0, 0, 1);
+export const DOWN = point3(0, 0, -1);
 
 /** A rectangular block, such as a wall segment or a standing panel. */
 export type BoxPart = {
@@ -34,50 +38,6 @@ export type BoxPart = {
 	readonly w: number;
 	readonly d: number;
 	readonly h: number;
-};
-
-/**
- * A flat polygon given its thickness. Vertices are coplanar and ordered; the
- * renderer thickens them along the face normal, so a flange can lie at any
- * angle without the caller building both faces.
- */
-export type PanelPart = {
-	readonly form: 'panel';
-	readonly vertices: readonly Point3[];
-	readonly thickness: number;
-};
-
-/** A circular finger pull cut into the top edge of a wall. */
-export type WallNotch = { readonly diameter: number; readonly depth: number };
-
-/**
- * A wall that spans between a top edge and a bottom edge, which may differ in
- * length: that is how a tapered tray wall and a pocket wall with relief cuts
- * are described. `inward` is the unit direction the wall's thickness grows.
- */
-export type WallPart = {
-	readonly form: 'wall';
-	readonly topA: Point;
-	readonly topB: Point;
-	readonly bottomA: Point;
-	readonly bottomB: Point;
-	readonly inward: Point;
-	readonly thickness: number;
-	readonly topZ: number;
-	readonly bottomZ: number;
-	readonly notch: WallNotch | null;
-};
-
-/**
- * A flat plate: an outline extruded to the material thickness with openings
- * punched out of it. Outline and holes share the assembly's coordinates.
- */
-export type PlatePart = {
-	readonly form: 'plate';
-	readonly outline: readonly Point[];
-	readonly holes: readonly (readonly Point[])[];
-	readonly z: number;
-	readonly thickness: number;
 };
 
 /**
@@ -97,7 +57,7 @@ export type FootprintPart = {
  * A flat piece of board lying in any plane, with openings through it. The
  * outline and holes are 2D in the sheet's own frame: `origin` is its (0, 0),
  * and `u` and `v` are unit axes along its face. The board is centred on that
- * plane, so a wall stands on its fold line the way a `box` wall does.
+ * plane, so a wall stands on its fold line.
  */
 export type SheetPart = {
 	readonly form: 'sheet';
@@ -107,16 +67,45 @@ export type SheetPart = {
 	readonly thickness: number;
 };
 
-export type PartShape = BoxPart | PanelPart | WallPart | PlatePart | FootprintPart | SheetPart;
+export type PartShape = BoxPart | FootprintPart | SheetPart;
 
 export type AssemblyPart = PartShape & {
 	readonly material: AssemblyMaterial;
+	/**
+	 * The unit direction the board's outside face points once folded: up for a
+	 * part that lies as it was cut, sideways for a wall folded from it. A wall
+	 * that leans is given the level direction nearest its own.
+	 */
+	readonly facing: Point3;
+	/** The panel of its net this is the board of, for parts folded from one. */
+	readonly panel?: string;
 	/**
 	 * Whether this part belongs to the enclosing piece. The viewer fades
 	 * exactly these when that piece is made translucent, so what sits inside
 	 * it stays visible.
 	 */
 	readonly fades: boolean;
+};
+
+export type FoldLine = readonly [Point3, Point3];
+
+/** What a board looks like. Colours are `#rrggbb`. */
+export type BoardLook = {
+	/** The face that is up while the sheet is cut. */
+	readonly outside: string;
+	readonly inside: string;
+	/** Where it is cut through. */
+	readonly edge: string;
+	/**
+	 * The corrugations seen at edges cut across them, or `null` for solid board:
+	 * the axis of the sheet they run along, the distance from one to the next in
+	 * millimetres, and how many layers of them there are.
+	 */
+	readonly flutes: {
+		readonly axis: 'x' | 'y';
+		readonly pitch: number;
+		readonly layers: number;
+	} | null;
 };
 
 /**
@@ -129,12 +118,20 @@ export type AssemblyGroup = {
 	/** The id the workspace drags this group by, or null for fixed geometry. */
 	readonly draggableId: string | null;
 	readonly origin: Point;
+	/** How far the group is raised, for one stood on the floor wherever its own lies. */
+	readonly z?: number;
 	readonly selected: boolean;
 	/**
 	 * Whether this group is a container around the work rather than part of it.
 	 * The viewer fades it by a control of its own.
 	 */
 	readonly enclosure?: boolean;
+	/**
+	 * Where the board is bent rather than cut, in the group's frame. An edge
+	 * lying along one is covered by the outside face carrying on round it, so it
+	 * shows none of the board's core.
+	 */
+	readonly folds?: readonly FoldLine[];
 	readonly parts: readonly AssemblyPart[];
 };
 
@@ -154,45 +151,11 @@ export type Assembly = {
 	};
 	/** Z of the plane a dragged group slides across. */
 	readonly dragPlaneZ: number;
-	/** Board colour hint so the viewer does not need to read design settings. */
-	readonly finish: 'kraft' | 'white' | 'printed';
-	/** The enclosure's board, when there is one. */
-	readonly enclosureFinish?: 'kraft' | 'white';
+	/** What the work is made of, so the viewer does not need to read design settings. */
+	readonly board: BoardLook;
+	/** What the enclosure is made of, when there is one. */
+	readonly enclosureBoard?: BoardLook;
 };
-
-/**
- * Vertices of a flange folded along the hinge from `hingeA` to `hingeB` and
- * extended by `extension`. The free edge is inset by `chamfer` at both ends so
- * that neighbouring flanges clear each other at the corners, which is how the
- * flat net is cut.
- */
-export function hingedFlangeVertices(
-	hingeA: Point,
-	hingeB: Point,
-	extension: Point,
-	chamfer: number,
-	z: number
-): Point3[] {
-	const dx = hingeB.x - hingeA.x;
-	const dy = hingeB.y - hingeA.y;
-	const length = Math.hypot(dx, dy) || 1;
-	const tangent = { x: dx / length, y: dy / length };
-	const inset = Math.min(Math.max(0, chamfer), length / 2);
-	return [
-		point3(hingeA.x, hingeA.y, z),
-		point3(hingeB.x, hingeB.y, z),
-		point3(
-			hingeB.x + extension.x - tangent.x * inset,
-			hingeB.y + extension.y - tangent.y * inset,
-			z
-		),
-		point3(
-			hingeA.x + extension.x + tangent.x * inset,
-			hingeA.y + extension.y + tangent.y * inset,
-			z
-		)
-	];
-}
 
 const minus = (a: Point3, b: Point3) => point3(a.x - b.x, a.y - b.y, a.z - b.z);
 const dot = (a: Point3, b: Point3) => a.x * b.x + a.y * b.y + a.z * b.z;
@@ -244,28 +207,6 @@ function partCorners(part: AssemblyPart): Point3[] {
 				point3(part.x, part.y, part.z),
 				point3(part.x + part.w, part.y + part.d, part.z + part.h)
 			];
-		case 'plate':
-			return part.outline.flatMap((p) => [
-				point3(p.x, p.y, part.z),
-				point3(p.x, p.y, part.z + part.thickness)
-			]);
-		case 'wall': {
-			const inward = (p: Point, z: number) => [
-				point3(p.x, p.y, z),
-				point3(p.x + part.inward.x * part.thickness, p.y + part.inward.y * part.thickness, z)
-			];
-			return [
-				...inward(part.topA, part.topZ),
-				...inward(part.topB, part.topZ),
-				...inward(part.bottomA, part.bottomZ),
-				...inward(part.bottomB, part.bottomZ)
-			];
-		}
-		case 'panel': {
-			const [a, b, c] = part.vertices;
-			const normal = a && b && c && normalized(crossed(minus(b, a), minus(c, a)));
-			return normal ? thickened(part.vertices, normal, part.thickness) : [];
-		}
 		case 'sheet': {
 			const { origin, u, v } = part.frame;
 			const face = part.outline.map((p) =>
@@ -295,9 +236,9 @@ const thickened = (face: readonly Point3[], normal: Point3, thickness: number): 
 export function assemblyBounds(groups: readonly AssemblyGroup[]): Bounds3 | null {
 	const min = { x: Infinity, y: Infinity, z: Infinity };
 	const max = { x: -Infinity, y: -Infinity, z: -Infinity };
-	for (const { origin, parts } of groups) {
+	for (const { origin, parts, z = 0 } of groups) {
 		for (const corner of parts.flatMap(partCorners)) {
-			const p = point3(corner.x + origin.x, corner.y + origin.y, corner.z);
+			const p = point3(corner.x + origin.x, corner.y + origin.y, corner.z + z);
 			for (const axis of ['x', 'y', 'z'] as const) {
 				min[axis] = Math.min(min[axis], p[axis]);
 				max[axis] = Math.max(max[axis], p[axis]);

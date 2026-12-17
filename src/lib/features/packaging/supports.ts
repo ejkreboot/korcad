@@ -7,8 +7,11 @@ import {
 	ownerGroup,
 	partReleaseIntent,
 	supportOwner,
+	SQUARE,
+	type PartNet,
 	type PathMeta
 } from './paths.js';
+import type { NetPanel } from '$lib/core/fold/net.js';
 import { point, type Point } from '$lib/core/geometry/primitives.js';
 import { flatPanel, bendDeduction, type FoldSettings } from './fold.js';
 import type { Support } from './types.js';
@@ -95,12 +98,13 @@ function supportLineMeta(support: Support, type: PathType, role: string): PathMe
  * Flat net for a recessed tray: a bottom panel with four tapered walls that
  * fold up and glue flanges that fold back out over the deck.
  */
-export function trayPaths(nominalTray: Support, settings: SupportSettings): DesignPath[] {
+function trayNet(nominalTray: Support, settings: SupportSettings): PartNet {
 	const tray = flatSupport(nominalTray, settings);
 	const metrics = trayMetrics(tray);
-	if (metrics.bottomW <= 0 || metrics.bottomD <= 0) return [];
+	if (metrics.bottomW <= 0 || metrics.bottomD <= 0) return { paths: [], panels: [] };
 
 	const paths: DesignPath[] = [];
+	const panels: NetPanel[] = [];
 	const addLine = (a: Point, b: Point, type: PathType, role: string) =>
 		paths.push(line(a, b, type, supportLineMeta(tray, type, role)));
 
@@ -112,6 +116,13 @@ export function trayPaths(nominalTray: Support, settings: SupportSettings): Desi
 		tr: point(x + metrics.bottomW, y + metrics.bottomD),
 		tl: point(x, y + metrics.bottomD)
 	};
+	panels.push({
+		id: 'bottom',
+		outline: [corners.bl, corners.br, corners.tr, corners.tl],
+		hinge: null
+	});
+	// A tapered wall leans out, so it stops short of upright, and its flange that much short of level.
+	const lean = Math.atan2(tray.h, metrics.taper);
 
 	const wall = (side: Side, a: Point, b: Point, outward: Point) => {
 		if (tray.openSide === side) {
@@ -133,6 +144,9 @@ export function trayPaths(nominalTray: Support, settings: SupportSettings): Desi
 		addLine(a, b, 'score', 'tray-wall-fold');
 		addLine(a, topA, 'cut', 'tray-wall-edge');
 		addLine(topB, b, 'cut', 'tray-wall-edge');
+		/** The wall's board, and its flange's, once a finger pull is cut through both. */
+		let wallSolid: Point[] | null = null;
+		let flangeSolid: Point[][] | null = null;
 
 		if (tray.flange > 0) {
 			const chamfer = Math.min(tray.flange, (length + metrics.taper * 2) / 3);
@@ -146,6 +160,7 @@ export function trayPaths(nominalTray: Support, settings: SupportSettings): Desi
 			);
 			addLine(topA, outerA, 'cut', 'tray-flange-edge');
 			addLine(outerB, topB, 'cut', 'tray-flange-edge');
+			const flangeOutline = [topA, topB, outerB, outerA];
 
 			if (trayHasPull(tray, side)) {
 				const pullRadius = Math.min(
@@ -192,20 +207,39 @@ export function trayPaths(nominalTray: Support, settings: SupportSettings): Desi
 					owner: supportOwner(tray)
 				});
 				addLine(rightOuter, outerB, 'cut', 'tray-flange-edge');
+				// The pull runs outer, hinge, round the wall, hinge, outer.
+				wallSolid = [a, b, topB, ...pullPoints.slice(1, -1).reverse(), topA];
+				flangeSolid = [
+					[topA, leftHinge, leftOuter, outerA],
+					[rightHinge, topB, outerB, rightOuter]
+				];
 			} else {
 				addLine(topA, topB, 'score', 'tray-flange-fold');
 				addLine(outerA, outerB, 'cut', 'tray-flange-edge');
 			}
+			panels.push({
+				id: `flange-${side}`,
+				outline: flangeOutline,
+				hinge: { parent: `wall-${side}`, a: topA, b: topB, role: 'tray-flange-fold', bend: lean },
+				lift: 0.5,
+				...(flangeSolid ? { solid: flangeSolid } : {})
+			});
 		} else {
 			addLine(topA, topB, 'cut', 'tray-wall-edge');
 		}
+		panels.push({
+			id: `wall-${side}`,
+			outline: [a, b, topB, topA],
+			hinge: { parent: 'bottom', a, b, role: 'tray-wall-fold', bend: lean },
+			...(wallSolid ? { solid: [wallSolid] } : {})
+		});
 	};
 
 	wall('bottom', corners.bl, corners.br, point(0, -1));
 	wall('right', corners.br, corners.tr, point(1, 0));
 	wall('top', corners.tr, corners.tl, point(0, 1));
 	wall('left', corners.tl, corners.bl, point(-1, 0));
-	return paths;
+	return { paths, panels };
 }
 
 /** Bounding box of a support's unfolded net on its sheet. */
@@ -238,16 +272,16 @@ export function riserFlatBounds(
  * Flat net for a riser or platform: a top panel with four walls folding down
  * and corner closures that are either glue tabs or interlocking tabs.
  */
-export function riserPaths(nominalRiser: Support, settings: SupportSettings): DesignPath[] {
-	if (nominalRiser.kind === 'tray') return trayPaths(nominalRiser, settings);
+function riserNet(nominalRiser: Support, settings: SupportSettings): PartNet {
 	const r = flatSupport(nominalRiser, settings);
 	const paths: DesignPath[] = [];
+	const panels: NetPanel[] = [];
 	const ox = r.flatX;
 	const oy = r.flatY;
 	const addLine = (a: Point, b: Point, type: PathType, role: string) =>
 		paths.push(line(a, b, type, supportLineMeta(r, type, role)));
 
-	const flangeEdge = (a: Point, b: Point, nx: number, ny: number) => {
+	const flangeEdge = (side: Side, a: Point, b: Point, nx: number, ny: number) => {
 		addLine(a, b, 'score', 'riser-bottom-flange-fold');
 		const dx = b.x - a.x;
 		const dy = b.y - a.y;
@@ -260,20 +294,49 @@ export function riserPaths(nominalRiser: Support, settings: SupportSettings): De
 		addLine(a, outerA, 'cut', 'riser-bottom-flange');
 		addLine(outerA, outerB, 'cut', 'riser-bottom-flange');
 		addLine(outerB, b, 'cut', 'riser-bottom-flange');
+		panels.push({
+			id: `flange-${side}`,
+			outline: [a, b, outerB, outerA],
+			hinge: {
+				parent: `wall-${side}`,
+				a,
+				b,
+				role: 'riser-bottom-flange-fold',
+				bend: SQUARE
+			},
+			lift: 0.5
+		});
 	};
-	const outerEdge = (a: Point, b: Point, nx: number, ny: number) => {
-		if (r.bottomFlange) flangeEdge(a, b, nx, ny);
+	const outerEdge = (side: Side, a: Point, b: Point, nx: number, ny: number) => {
+		if (r.bottomFlange) flangeEdge(side, a, b, nx, ny);
 		else addLine(a, b, 'cut', 'riser-wall-edge');
 	};
-	const glueTab = (a: Point, b: Point, direction: number) => {
+	let tabCount = 0;
+	/** A tab wraps the corner inside the next wall, a thickness in from it. */
+	const tabPanel = (side: Side, role: string, a: Point, b: Point, tipA: Point, tipB: Point) =>
+		panels.push({
+			id: `tab-${++tabCount}`,
+			outline: [a, b, tipB, tipA],
+			hinge: { parent: `wall-${side}`, a, b, role, bend: SQUARE },
+			lift: 1
+		});
+	const glueTab = (side: Side, a: Point, b: Point, direction: number) => {
 		const inset = Math.min(r.seam / 2, r.h / 4);
 		const outerX = a.x + direction * r.seam;
 		addLine(a, b, 'score', 'riser-corner-tab-fold');
 		addLine(a, point(outerX, a.y + inset), 'cut', 'riser-corner-tab');
 		addLine(point(outerX, a.y + inset), point(outerX, b.y - inset), 'cut', 'riser-corner-tab');
 		addLine(point(outerX, b.y - inset), b, 'cut', 'riser-corner-tab');
+		tabPanel(
+			side,
+			'riser-corner-tab-fold',
+			a,
+			b,
+			point(outerX, a.y + inset),
+			point(outerX, b.y - inset)
+		);
 	};
-	const lockingTab = (a: Point, b: Point, direction: number) => {
+	const lockingTab = (side: Side, a: Point, b: Point, direction: number) => {
 		const tabWidth = Math.min(r.h * 0.55, 25.4);
 		const centerY = (a.y + b.y) / 2;
 		const start = point(a.x, centerY - tabWidth / 2);
@@ -291,6 +354,14 @@ export function riserPaths(nominalRiser: Support, settings: SupportSettings): De
 		);
 		addLine(point(tipX, end.y - shoulder), end, 'cut', 'riser-lock-tab');
 		addLine(end, b, 'cut', 'riser-lock-edge');
+		tabPanel(
+			side,
+			'riser-lock-tab-fold',
+			start,
+			end,
+			point(tipX, start.y + shoulder),
+			point(tipX, end.y - shoulder)
+		);
 	};
 	const cornerTab = r.cornerClosure === 'lock' ? lockingTab : glueTab;
 
@@ -300,6 +371,7 @@ export function riserPaths(nominalRiser: Support, settings: SupportSettings): De
 		tr: point(ox + r.w, oy + r.d),
 		tl: point(ox, oy + r.d)
 	};
+	panels.push({ id: 'panel', outline: [center.bl, center.br, center.tr, center.tl], hinge: null });
 	addLine(center.bl, center.br, 'score', 'riser-top-fold');
 	addLine(center.br, center.tr, 'score', 'riser-top-fold');
 	addLine(center.tr, center.tl, 'score', 'riser-top-fold');
@@ -307,27 +379,38 @@ export function riserPaths(nominalRiser: Support, settings: SupportSettings): De
 
 	const bottomOuterA = point(ox, oy - r.h);
 	const bottomOuterB = point(ox + r.w, oy - r.h);
-	cornerTab(bottomOuterA, center.bl, -1);
-	cornerTab(bottomOuterB, center.br, 1);
-	outerEdge(bottomOuterB, bottomOuterA, 0, -1);
+	cornerTab('bottom', bottomOuterA, center.bl, -1);
+	cornerTab('bottom', bottomOuterB, center.br, 1);
+	outerEdge('bottom', bottomOuterB, bottomOuterA, 0, -1);
 
 	const topOuterA = point(ox, oy + r.d + r.h);
 	const topOuterB = point(ox + r.w, oy + r.d + r.h);
-	cornerTab(center.tl, topOuterA, -1);
-	cornerTab(center.tr, topOuterB, 1);
-	outerEdge(topOuterA, topOuterB, 0, 1);
+	cornerTab('top', center.tl, topOuterA, -1);
+	cornerTab('top', center.tr, topOuterB, 1);
+	outerEdge('top', topOuterA, topOuterB, 0, 1);
 
 	const leftOuterBottom = point(ox - r.h, oy);
 	const leftOuterTop = point(ox - r.h, oy + r.d);
 	addLine(center.bl, leftOuterBottom, 'cut', 'riser-wall-edge');
-	outerEdge(leftOuterBottom, leftOuterTop, -1, 0);
+	outerEdge('left', leftOuterBottom, leftOuterTop, -1, 0);
 	addLine(leftOuterTop, center.tl, 'cut', 'riser-wall-edge');
 
 	const rightOuterBottom = point(ox + r.w + r.h, oy);
 	const rightOuterTop = point(ox + r.w + r.h, oy + r.d);
 	addLine(center.br, rightOuterBottom, 'cut', 'riser-wall-edge');
-	outerEdge(rightOuterTop, rightOuterBottom, 1, 0);
+	outerEdge('right', rightOuterTop, rightOuterBottom, 1, 0);
 	addLine(rightOuterTop, center.tr, 'cut', 'riser-wall-edge');
+
+	const wall = (side: Side, a: Point, b: Point, farB: Point, farA: Point) =>
+		panels.push({
+			id: `wall-${side}`,
+			outline: [a, b, farB, farA],
+			hinge: { parent: 'panel', a, b, role: 'riser-top-fold', bend: SQUARE }
+		});
+	wall('bottom', center.bl, center.br, bottomOuterB, bottomOuterA);
+	wall('right', center.br, center.tr, rightOuterTop, rightOuterBottom);
+	wall('top', center.tl, center.tr, topOuterB, topOuterA);
+	wall('left', center.bl, center.tl, leftOuterTop, leftOuterBottom);
 
 	if (r.cornerClosure === 'lock') {
 		const slotLength = Math.min(r.h * 0.55, 25.4);
@@ -351,5 +434,14 @@ export function riserPaths(nominalRiser: Support, settings: SupportSettings): De
 		addSlot(ox + r.w + r.h / 2, oy + edgeInset);
 		addSlot(ox + r.w + r.h / 2, oy + r.d - edgeInset);
 	}
-	return paths;
+	return { paths, panels };
 }
+
+/** A support as it is cut and as it is folded. */
+export const supportNet = (support: Support, settings: SupportSettings): PartNet =>
+	support.kind === 'tray' ? trayNet(support, settings) : riserNet(support, settings);
+
+/** Only what is cut of a support. */
+export const riserPaths = (support: Support, settings: SupportSettings): readonly DesignPath[] =>
+	supportNet(support, settings).paths;
+export const trayPaths = riserPaths;

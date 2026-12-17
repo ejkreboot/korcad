@@ -159,11 +159,15 @@ describe('packaging through the registry', () => {
 			PACKAGING_WORKSPACE.assembly?.(
 				design,
 				{ kind: 'support', id: 'tray-1' },
-				{ enclosureOpen: true }
+				{ enclosureOpen: true, folded: 1 }
 			)
 		).toEqual(buildAssembly(design, 'tray-1'));
 		expect(
-			PACKAGING_WORKSPACE.assembly?.(design, { kind: 'pocket', id: 'x' }, { enclosureOpen: true })
+			PACKAGING_WORKSPACE.assembly?.(
+				design,
+				{ kind: 'pocket', id: 'x' },
+				{ enclosureOpen: true, folded: 1 }
+			)
 		).toEqual(buildAssembly(design, null));
 	});
 

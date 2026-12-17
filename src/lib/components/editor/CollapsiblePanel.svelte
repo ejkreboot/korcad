@@ -64,7 +64,7 @@
 	/* A collapsed panel is just its header, so it loses the body's spacing. */
 	.collapsible h2 {
 		display: flex;
-		align-items: baseline;
+		align-items: center;
 		gap: 8px;
 		margin: 0;
 	}

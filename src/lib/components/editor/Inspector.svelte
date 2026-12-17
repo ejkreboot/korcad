@@ -32,6 +32,21 @@
 		panelRequest: { readonly panel: SettingsPanel; readonly count: number } | null;
 	} = $props();
 
+	/** What is being designed, and how it is cut. */
+	const TABS = [
+		{ id: 'design', label: 'Design', title: 'The design, and what it is made of' },
+		{ id: 'make', label: 'Make', title: 'The tool, the machine, and running the job' }
+	] as const;
+	let tab = $state<(typeof TABS)[number]['id']>('design');
+
+	// A panel asked for is no use behind the other tab, nor is a part just picked.
+	$effect(() => {
+		if (panelRequest) tab = panelRequest.panel === 'material' ? 'design' : 'make';
+	});
+	$effect(() => {
+		if (editor.selection) tab = 'design';
+	});
+
 	/** How a panel hears that it was asked for; zero until it is. */
 	const requested = (panel: SettingsPanel) =>
 		panelRequest?.panel === panel ? panelRequest.count : 0;
@@ -136,342 +151,397 @@
 	}
 </script>
 
-<aside class="sidebar">
-	<header class="brand">
-		<img class="brand-mark" src="/logo_graphic_only.png" alt="" width="39" height="42" />
-		<h1>
-			<img
-				class="brand-wordmark"
-				src="/logo_text_only.png"
-				alt="KorCad: CAD/CAM for makers"
-				width="134"
-				height="42"
-			/>
-		</h1>
-	</header>
-
-	<CollapsiblePanel
-		title="Material"
-		status={materialStatus}
-		badge={editor.materialUnsaved ? 'unsaved' : ''}
-		openRequest={requested('material')}
-	>
-		<FileLink
-			label="Material preset file"
-			file={editor.materialFile}
-			unsaved={editor.materialUnsaved}
-			empty="No preset file. Save these settings to use them in other designs."
-			onOpen={openMaterial}
-			onSave={saveMaterial}
-		/>
-		<div class="form-grid">
-			<label class="field">
-				Thickness ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(design.stock.material)}
-					oninput={(e) => setStock('material', e.currentTarget.value)}
-				/>
-			</label>
-			<label class="field">
-				Minimum web ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(design.stock.minimumWeb)}
-					oninput={(e) => setStock('minimumWeb', e.currentTarget.value)}
-				/>
-			</label>
-			<label class="field">
-				Tab width ({unitLabel})
-				<input
-					type="number"
-					min="0"
-					step="0.001"
-					value={mm(design.stock.tabWidth)}
-					oninput={(e) => setStock('tabWidth', e.currentTarget.value)}
-				/>
-			</label>
-			<label class="field" title="Material a router's bridge tab leaves above the underside">
-				Tab thickness ({unitLabel})
-				<input
-					type="number"
-					min="0"
-					step="0.001"
-					value={mm(design.stock.tabHeight)}
-					oninput={(e) => setStock('tabHeight', e.currentTarget.value)}
-				/>
-			</label>
-			<label class="field wide">
-				Grain direction
-				<select
-					value={design.stock.grainDirection}
-					onchange={(e) =>
-						editor.setStock(
-							'grainDirection',
-							e.currentTarget.value as StockSettings['grainDirection']
-						)}
-				>
-					<option value="y">Along Y</option>
-					<option value="x">Along X</option>
-					<option value="unknown">Unspecified</option>
-				</select>
-			</label>
-			{#if ui.MaterialFields}
-				<ui.MaterialFields {editor} />
-			{/if}
-		</div>
-		<p class="help">
-			Grain direction and thickness are recorded in the G-code header.
-			{ui.materialHelp ?? ''}
-		</p>
-	</CollapsiblePanel>
-
-	<CollapsiblePanel title="Tool" openRequest={requested('tool')}>
-		<p class="help">
-			These settings belong to the <strong>{machine.name}</strong> tool, which
-			{sheetName} is cut with. Sheets sharing this tool change with it.
-		</p>
-		<div class="form-grid">
-			<label class="field wide">
-				Cut with
-				<select value={machine.id} onchange={(e) => chooseMachine(e.currentTarget)}>
-					<optgroup label="In this project">
-						{#each design.machineProfiles as profile (profile.id)}
-							<option value={profile.id}>{profile.name}</option>
-						{/each}
-					</optgroup>
-					<optgroup label="Add a tool">
-						<option value={NEW_KNIFE}>New drag knife</option>
-						<option value={NEW_ROUTER}>New router</option>
-					</optgroup>
-				</select>
-			</label>
-			<div class="field wide profile-actions" role="group" aria-label="Tools">
-				<button class="button" onclick={() => editor.addMachineProfile()}>New tool</button>
-				<button class="button" onclick={() => editor.duplicateMachineProfile()}>Duplicate</button>
+<aside class="sidebar" aria-label="Settings">
+	<div class="sidebar-tabs">
+		<div class="segmented" role="tablist" aria-label="Settings">
+			{#each TABS as item (item.id)}
 				<button
-					class="button"
-					disabled={design.machineProfiles.length < 2}
-					title={design.machineProfiles.length < 2
-						? 'A design always keeps one tool'
-						: `Delete ${machine.name}`}
-					onclick={deleteProfile}>Delete</button
+					role="tab"
+					id="tab-{item.id}"
+					aria-selected={tab === item.id}
+					aria-controls="settings-{item.id}"
+					title={item.title}
+					onclick={() => (tab = item.id)}>{item.label}</button
 				>
-			</div>
-			<label class="field wide">
-				Tool name
-				<input
-					type="text"
-					value={machine.name}
-					oninput={(e) => editor.renameMachineProfile(e.currentTarget.value)}
-				/>
-			</label>
-			<label class="field">
-				Units
-				<select
-					value={design.stock.units}
-					onchange={(e) =>
-						editor.setStock('units', e.currentTarget.value as StockSettings['units'])}
-				>
-					<option value="in">Inches</option>
-					<option value="mm">Millimeters</option>
-				</select>
-			</label>
-			<label class="field">
-				Fabrication
-				<select
-					value={machine.fabricationMode}
-					onchange={(e) =>
-						editor.setFabricationMode(e.currentTarget.value as MachineSettings['fabricationMode'])}
-				>
-					<option value="knife">Drag knife</option>
-					<option value="router">Router</option>
-				</select>
-			</label>
-			<label class="field">
-				Safe Z ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(machine.safeZ)}
-					oninput={(e) => setMachine('safeZ', e.currentTarget.value)}
-				/>
-			</label>
-			<label
-				class="field"
-				title="How far cuts go past the material's underside, into the mat or spoilboard. Cut depth is the material's thickness plus this, so it follows the material."
-			>
-				Cut past material ({unitLabel})
-				<input
-					type="number"
-					min="0"
-					step="0.001"
-					value={mm(machine.cutPast)}
-					oninput={(e) => setMachine('cutPast', e.currentTarget.value)}
-				/>
-				<span class="field-note">Cuts {mm(editor.view.cutDepth)} {unitLabel} deep</span>
-			</label>
-			<label class="field">
-				Score depth ({unitLabel})
-				<input
-					type="number"
-					step="0.001"
-					value={mm(machine.scoreDepth)}
-					oninput={(e) => setMachine('scoreDepth', e.currentTarget.value)}
-				/>
-			</label>
-			<label class="field">
-				Cut feed ({unitLabel}/min)
-				<input
-					type="number"
-					min="0"
-					step="0.001"
-					value={mm(machine.cutFeed)}
-					oninput={(e) => setMachine('cutFeed', e.currentTarget.value)}
-				/>
-			</label>
-			<label class="field">
-				Score feed ({unitLabel}/min)
-				<input
-					type="number"
-					min="0"
-					step="0.001"
-					value={mm(machine.scoreFeed)}
-					oninput={(e) => setMachine('scoreFeed', e.currentTarget.value)}
-				/>
-			</label>
-			<label class="field" title="How fast the tool moves down into the material">
-				Plunge feed ({unitLabel}/min)
-				<input
-					type="number"
-					min="0"
-					step="0.001"
-					value={mm(machine.plungeFeed)}
-					oninput={(e) => setMachine('plungeFeed', e.currentTarget.value)}
-				/>
-			</label>
-			{#if machine.fabricationMode === 'knife'}
-				<label class="field">
-					Blade offset ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(machine.bladeOffset)}
-						oninput={(e) => setMachine('bladeOffset', e.currentTarget.value)}
-					/>
-				</label>
-				<label
-					class="field"
-					title="How far a closed cut runs on past where it started, so its ends meet"
-				>
-					Closing overcut ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(machine.overcut)}
-						oninput={(e) => setMachine('overcut', e.currentTarget.value)}
-					/>
-				</label>
-				<label class="field" title="Cuts are split into this many equal passes; scores take one">
-					Passes
-					<input
-						type="number"
-						min="1"
-						step="1"
-						value={machine.knifePasses}
-						oninput={(e) => setMachineCount('knifePasses', e.currentTarget.value)}
-					/>
-				</label>
-				<label
-					class="field"
-					title="The blade turns to face each cut this deep before plunging, and lifts to this depth at sharp turns; 0 only for a blade with no offset"
-				>
-					Swivel depth ({unitLabel})
-					<input
-						type="number"
-						min="0"
-						step="0.001"
-						value={mm(machine.swivelDepth)}
-						oninput={(e) => setMachine('swivelDepth', e.currentTarget.value)}
-					/>
-				</label>
-				<label
-					class="field"
-					title="Sharper turns, and turns closer together than twice the blade offset, are made with the blade raised to swivel depth; at most 90, so acute corners always lift"
-				>
-					Lift at turns over (°)
-					<input
-						type="number"
-						min="1"
-						max="90"
-						step="1"
-						value={machine.liftAngle}
-						oninput={(e) => setMachineCount('liftAngle', e.currentTarget.value)}
-					/>
-				</label>
-				<label
-					class="field"
-					title="Tighter curves are cut rocking the blade up to turn, like an oscillating knife; 0 follows any curve at depth"
-				>
-					Lift on radii under ({unitLabel})
-					<input
-						type="number"
-						min="0"
-						step="0.001"
-						value={mm(machine.liftRadius)}
-						oninput={(e) => setMachine('liftRadius', e.currentTarget.value)}
-					/>
-				</label>
-				<label class="field" title="Largest step the blade turns at a corner or swivel">
-					Corner step (°)
-					<input
-						type="number"
-						min="1"
-						step="1"
-						value={machine.cornerStep}
-						oninput={(e) => setMachineCount('cornerStep', e.currentTarget.value)}
-					/>
-				</label>
-			{:else}
-				<label class="field">
-					Bit diameter ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(machine.bitWidth)}
-						oninput={(e) => setMachine('bitWidth', e.currentTarget.value)}
-					/>
-				</label>
-				<label class="field" title="Deeper cuts are split into equal passes no deeper than this">
-					Depth per pass ({unitLabel})
-					<input
-						type="number"
-						step="0.001"
-						value={mm(machine.passDepth)}
-						oninput={(e) => setMachine('passDepth', e.currentTarget.value)}
-					/>
-				</label>
-				<label class="field">
-					Spindle speed (rpm)
-					<input
-						type="number"
-						min="0"
-						step="100"
-						value={machine.spindleSpeed}
-						oninput={(e) => setMachineCount('spindleSpeed', e.currentTarget.value)}
-					/>
-				</label>
-			{/if}
+			{/each}
 		</div>
-	</CollapsiblePanel>
+	</div>
 
-	<MachinePanel {editor} {link} />
+	<!-- Both stay mounted, so a job keeps its panel and a half-filled field its text. -->
+	<div
+		class="sidebar-scroll"
+		role="tabpanel"
+		id="settings-design"
+		aria-labelledby="tab-design"
+		hidden={tab !== 'design'}
+	>
+		<ui.Inspector {editor} />
 
-	<SurfaceMapPanel {editor} {link} openRequest={requested('surface')} />
+		<CollapsiblePanel
+			title="Material"
+			status={materialStatus}
+			badge={editor.materialUnsaved ? 'unsaved' : ''}
+			openRequest={requested('material')}
+		>
+			<FileLink
+				label="Material preset file"
+				file={editor.materialFile}
+				unsaved={editor.materialUnsaved}
+				empty="No preset file. Save these settings to use them in other designs."
+				onOpen={openMaterial}
+				onSave={saveMaterial}
+			/>
+			<div class="form-grid">
+				<label class="field">
+					Thickness ({unitLabel})
+					<input
+						type="number"
+						step="0.001"
+						value={mm(design.stock.material)}
+						oninput={(e) => setStock('material', e.currentTarget.value)}
+					/>
+				</label>
+				<label class="field">
+					Sheet width ({unitLabel})
+					<input
+						type="number"
+						min="0"
+						step="0.001"
+						value={mm(design.stock.sheetWidth)}
+						onchange={(e) => setStock('sheetWidth', e.currentTarget.value)}
+					/>
+				</label>
+				<label class="field">
+					Sheet height ({unitLabel})
+					<input
+						type="number"
+						min="0"
+						step="0.001"
+						value={mm(design.stock.sheetHeight)}
+						onchange={(e) => setStock('sheetHeight', e.currentTarget.value)}
+					/>
+				</label>
+				<label class="field">
+					Minimum web ({unitLabel})
+					<input
+						type="number"
+						step="0.001"
+						value={mm(design.stock.minimumWeb)}
+						oninput={(e) => setStock('minimumWeb', e.currentTarget.value)}
+					/>
+				</label>
+				<label class="field">
+					Tab width ({unitLabel})
+					<input
+						type="number"
+						min="0"
+						step="0.001"
+						value={mm(design.stock.tabWidth)}
+						oninput={(e) => setStock('tabWidth', e.currentTarget.value)}
+					/>
+				</label>
+				<label class="field" title="Material a router's bridge tab leaves above the underside">
+					Tab thickness ({unitLabel})
+					<input
+						type="number"
+						min="0"
+						step="0.001"
+						value={mm(design.stock.tabHeight)}
+						oninput={(e) => setStock('tabHeight', e.currentTarget.value)}
+					/>
+				</label>
+				<label class="field wide">
+					Grain direction
+					<select
+						value={design.stock.grainDirection}
+						onchange={(e) =>
+							editor.setStock(
+								'grainDirection',
+								e.currentTarget.value as StockSettings['grainDirection']
+							)}
+					>
+						<option value="y">Along Y</option>
+						<option value="x">Along X</option>
+						<option value="unknown">Unspecified</option>
+					</select>
+				</label>
+				{#if ui.MaterialFields}
+					<ui.MaterialFields {editor} />
+				{/if}
+			</div>
+			<p class="help">
+				Grain direction and thickness are recorded in the G-code header.
+				{ui.materialHelp ?? ''}
+			</p>
+		</CollapsiblePanel>
+	</div>
 
-	<RunPanel {editor} {link} />
+	<div
+		class="sidebar-scroll"
+		role="tabpanel"
+		id="settings-make"
+		aria-labelledby="tab-make"
+		hidden={tab !== 'make'}
+	>
+		<CollapsiblePanel title="Tool" openRequest={requested('tool')}>
+			<p class="help">
+				These settings belong to the <strong>{machine.name}</strong> tool, which
+				{sheetName} is cut with. Sheets sharing this tool change with it.
+			</p>
+			<div class="form-grid">
+				<label class="field wide">
+					Cut with
+					<select value={machine.id} onchange={(e) => chooseMachine(e.currentTarget)}>
+						<optgroup label="In this project">
+							{#each design.machineProfiles as profile (profile.id)}
+								<option value={profile.id}>{profile.name}</option>
+							{/each}
+						</optgroup>
+						<optgroup label="Add a tool">
+							<option value={NEW_KNIFE}>New drag knife</option>
+							<option value={NEW_ROUTER}>New router</option>
+						</optgroup>
+					</select>
+				</label>
+				<div class="field wide profile-actions" role="group" aria-label="Tools">
+					<button class="button" onclick={() => editor.addMachineProfile()}>New tool</button>
+					<button class="button" onclick={() => editor.duplicateMachineProfile()}>Duplicate</button>
+					<button
+						class="button"
+						disabled={design.machineProfiles.length < 2}
+						title={design.machineProfiles.length < 2
+							? 'A design always keeps one tool'
+							: `Delete ${machine.name}`}
+						onclick={deleteProfile}>Delete</button
+					>
+				</div>
+				<label class="field wide">
+					Tool name
+					<input
+						type="text"
+						value={machine.name}
+						oninput={(e) => editor.renameMachineProfile(e.currentTarget.value)}
+					/>
+				</label>
+				<label class="field">
+					Units
+					<select
+						value={design.stock.units}
+						onchange={(e) =>
+							editor.setStock('units', e.currentTarget.value as StockSettings['units'])}
+					>
+						<option value="in">Inches</option>
+						<option value="mm">Millimeters</option>
+					</select>
+				</label>
+				<label class="field">
+					Fabrication
+					<select
+						value={machine.fabricationMode}
+						onchange={(e) =>
+							editor.setFabricationMode(
+								e.currentTarget.value as MachineSettings['fabricationMode']
+							)}
+					>
+						<option value="knife">Drag knife</option>
+						<option value="router">Router</option>
+					</select>
+				</label>
+				<label class="field">
+					Safe Z ({unitLabel})
+					<input
+						type="number"
+						step="0.001"
+						value={mm(machine.safeZ)}
+						oninput={(e) => setMachine('safeZ', e.currentTarget.value)}
+					/>
+				</label>
+				<label
+					class="field"
+					title="How far cuts go past the material's underside, into the mat or spoilboard. Cut depth is the material's thickness plus this, so it follows the material."
+				>
+					Cut past material ({unitLabel})
+					<input
+						type="number"
+						min="0"
+						step="0.001"
+						value={mm(machine.cutPast)}
+						oninput={(e) => setMachine('cutPast', e.currentTarget.value)}
+					/>
+					<span class="field-note">Cuts {mm(editor.view.cutDepth)} {unitLabel} deep</span>
+				</label>
+				<label class="field">
+					Score depth ({unitLabel})
+					<input
+						type="number"
+						step="0.001"
+						value={mm(machine.scoreDepth)}
+						oninput={(e) => setMachine('scoreDepth', e.currentTarget.value)}
+					/>
+				</label>
+				<label class="field">
+					Cut feed ({unitLabel}/min)
+					<input
+						type="number"
+						min="0"
+						step="0.001"
+						value={mm(machine.cutFeed)}
+						oninput={(e) => setMachine('cutFeed', e.currentTarget.value)}
+					/>
+				</label>
+				<label class="field">
+					Score feed ({unitLabel}/min)
+					<input
+						type="number"
+						min="0"
+						step="0.001"
+						value={mm(machine.scoreFeed)}
+						oninput={(e) => setMachine('scoreFeed', e.currentTarget.value)}
+					/>
+				</label>
+				<label class="field" title="How fast the tool moves down into the material">
+					Plunge feed ({unitLabel}/min)
+					<input
+						type="number"
+						min="0"
+						step="0.001"
+						value={mm(machine.plungeFeed)}
+						oninput={(e) => setMachine('plungeFeed', e.currentTarget.value)}
+					/>
+				</label>
+				{#if machine.fabricationMode === 'knife'}
+					<label class="field">
+						Blade offset ({unitLabel})
+						<input
+							type="number"
+							step="0.001"
+							value={mm(machine.bladeOffset)}
+							oninput={(e) => setMachine('bladeOffset', e.currentTarget.value)}
+						/>
+					</label>
+					<label
+						class="field"
+						title="How far a closed cut runs on past where it started, so its ends meet"
+					>
+						Closing overcut ({unitLabel})
+						<input
+							type="number"
+							step="0.001"
+							value={mm(machine.overcut)}
+							oninput={(e) => setMachine('overcut', e.currentTarget.value)}
+						/>
+					</label>
+					<label class="field" title="Cuts are split into this many equal passes; scores take one">
+						Passes
+						<input
+							type="number"
+							min="1"
+							step="1"
+							value={machine.knifePasses}
+							oninput={(e) => setMachineCount('knifePasses', e.currentTarget.value)}
+						/>
+					</label>
+					<label
+						class="field"
+						title="The blade turns to face each cut this deep before plunging, and lifts to this depth at sharp turns; 0 only for a blade with no offset"
+					>
+						Swivel depth ({unitLabel})
+						<input
+							type="number"
+							min="0"
+							step="0.001"
+							value={mm(machine.swivelDepth)}
+							oninput={(e) => setMachine('swivelDepth', e.currentTarget.value)}
+						/>
+					</label>
+					<label
+						class="field"
+						title="Sharper turns, and turns closer together than twice the blade offset, are made with the blade raised to swivel depth; at most 90, so acute corners always lift"
+					>
+						Lift at turns over (°)
+						<input
+							type="number"
+							min="1"
+							max="90"
+							step="1"
+							value={machine.liftAngle}
+							oninput={(e) => setMachineCount('liftAngle', e.currentTarget.value)}
+						/>
+					</label>
+					<label
+						class="field"
+						title="Tighter curves are cut rocking the blade up to turn, like an oscillating knife; 0 follows any curve at depth"
+					>
+						Lift on radii under ({unitLabel})
+						<input
+							type="number"
+							min="0"
+							step="0.001"
+							value={mm(machine.liftRadius)}
+							oninput={(e) => setMachine('liftRadius', e.currentTarget.value)}
+						/>
+					</label>
+					<label class="field" title="Largest step the blade turns at a corner or swivel">
+						Corner step (°)
+						<input
+							type="number"
+							min="1"
+							step="1"
+							value={machine.cornerStep}
+							oninput={(e) => setMachineCount('cornerStep', e.currentTarget.value)}
+						/>
+					</label>
+				{:else}
+					<label class="field">
+						Bit diameter ({unitLabel})
+						<input
+							type="number"
+							step="0.001"
+							value={mm(machine.bitWidth)}
+							oninput={(e) => setMachine('bitWidth', e.currentTarget.value)}
+						/>
+					</label>
+					<label class="field" title="Deeper cuts are split into equal passes no deeper than this">
+						Depth per pass ({unitLabel})
+						<input
+							type="number"
+							step="0.001"
+							value={mm(machine.passDepth)}
+							oninput={(e) => setMachine('passDepth', e.currentTarget.value)}
+						/>
+					</label>
+					<label class="field">
+						Spindle speed (rpm)
+						<input
+							type="number"
+							min="0"
+							step="100"
+							value={machine.spindleSpeed}
+							oninput={(e) => setMachineCount('spindleSpeed', e.currentTarget.value)}
+						/>
+					</label>
+					<label
+						class="field"
+						title="Arcs are smoother and shorter; some controllers only take lines"
+					>
+						Circular curves
+						<select
+							value={machine.arcMoves ? 'arcs' : 'lines'}
+							onchange={(e) =>
+								editor.setMachineSetting('arcMoves', e.currentTarget.value === 'arcs')}
+						>
+							<option value="lines">Short lines (G1)</option>
+							<option value="arcs">Arcs (G2, G3)</option>
+						</select>
+					</label>
+				{/if}
+			</div>
+		</CollapsiblePanel>
 
-	<ui.Inspector {editor} />
+		<MachinePanel {editor} {link} />
+
+		<SurfaceMapPanel {editor} {link} openRequest={requested('surface')} />
+
+		<RunPanel {editor} {link} />
+	</div>
 </aside>

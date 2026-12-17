@@ -6,11 +6,14 @@ import {
 	line,
 	pathGroup,
 	sheetReleaseIntent,
-	type PackagingGeometry
+	SQUARE,
+	type PackagingGeometry,
+	type PartNet
 } from './paths.js';
+import type { NetPanel } from '$lib/core/fold/net.js';
 import { point, type Point } from '$lib/core/geometry/primitives.js';
 import { flatPanel, type FoldSettings } from './fold.js';
-import type { HoldingTab, SideFlags } from '$lib/core/design/types.js';
+import type { HoldingTab, Side, SideFlags } from '$lib/core/design/types.js';
 import type { PackagingView } from './view.js';
 import { splitSide } from './geometry.js';
 
@@ -118,15 +121,24 @@ export function perimeterExtents(settings: PerimeterSettings): {
 }
 
 /**
- * The exterior release geometry for the deck sheet, plus the holding tabs
- * that keep the blank attached to the stock. Tabs are returned separately
- * because they are gaps in the cut, not paths to machine.
+ * The deck blank: the exterior release geometry, the panels it leaves, and the
+ * holding tabs that keep the blank attached to the stock. Tabs are returned
+ * separately because they are gaps in the cut, not paths to machine.
  */
-export function exteriorPaths(settings: ExteriorSettings): PackagingGeometry {
+export function deckNet(settings: ExteriorSettings): PackagingGeometry & PartNet {
 	const bounds = perimeterBounds(settings);
 	const paths: DesignPath[] = [];
 	const tabs: HoldingTab[] = [];
 	const outerCuts: DesignPath[] = [];
+	const { deckX: x, deckY: y, deckW: w, deckH: h } = settings;
+	const panels: NetPanel[] = [
+		{
+			id: 'panel',
+			outline: [point(x, y), point(x + w, y), point(x + w, y + h), point(x, y + h)],
+			hinge: null
+		}
+	];
+	const panel = (added: NetPanel) => panels.push(added);
 	const sheet = settings.activeSheetId;
 
 	const release = (a: Point, b: Point, role: string) =>
@@ -157,15 +169,18 @@ export function exteriorPaths(settings: ExteriorSettings): PackagingGeometry {
 		];
 		for (let i = 0; i < 4; i++) tabbedEdge(pts[i]!, pts[(i + 1) % 4]!);
 	} else if (settings.perimeterType === 'joist') {
-		buildJoistPerimeter(settings, { release, score, hole, tabbedEdge });
+		buildJoistPerimeter(settings, { release, score, hole, tabbedEdge, panel });
 	} else {
-		buildFoldedPerimeter(settings, { release, score, hole, tabbedEdge });
+		buildFoldedPerimeter(settings, { release, score, hole, tabbedEdge, panel });
 	}
 
 	// Exterior release cuts come last so interior features are already done.
 	paths.push(...outerCuts);
-	return { paths, tabs };
+	return { paths, tabs, panels };
 }
+
+/** Only what is cut of the deck blank. */
+export const exteriorPaths = (settings: ExteriorSettings): PackagingGeometry => deckNet(settings);
 
 type EdgeBuilders = {
 	/** Part of the outline that frees the blank. */
@@ -174,6 +189,8 @@ type EdgeBuilders = {
 	score: (a: Point, b: Point, role: string, chain?: string) => void;
 	hole: (points: readonly Point[], role: string) => void;
 	tabbedEdge: (a: Point, b: Point) => void;
+	/** A panel those lines leave. */
+	panel: (panel: NetPanel) => void;
 };
 
 /**
@@ -188,7 +205,7 @@ type EdgeBuilders = {
  */
 function buildFoldedPerimeter(
 	settings: PerimeterSettings,
-	{ release, score, tabbedEdge }: EdgeBuilders
+	{ release, score, tabbedEdge, panel }: EdgeBuilders
 ): void {
 	const x = settings.deckX;
 	const y = settings.deckY;
@@ -240,7 +257,32 @@ function buildFoldedPerimeter(
 		}
 	});
 
-	const wallAndFlange = (a: Point, b: Point, wa: Point, wb: Point, fa: Point, fb: Point) => {
+	const wallAndFlange = (
+		side: Side,
+		a: Point,
+		b: Point,
+		wa: Point,
+		wb: Point,
+		fa: Point,
+		fb: Point
+	) => {
+		panel({
+			id: `wall-${side}`,
+			outline: [a, b, wb, wa],
+			hinge: { parent: 'panel', a, b, role: 'perimeter-deck-fold', bend: SQUARE }
+		});
+		panel({
+			id: `flange-${side}`,
+			outline: [wa, wb, fb, fa],
+			hinge: {
+				parent: `wall-${side}`,
+				a: wa,
+				b: wb,
+				role: 'perimeter-flange-fold',
+				bend: SQUARE
+			},
+			lift: 0.5
+		});
 		score(a, b, 'perimeter-deck-fold');
 		score(wa, wb, 'perimeter-flange-fold');
 		release(a, wa, 'perimeter-side');
@@ -256,6 +298,7 @@ function buildFoldedPerimeter(
 		const wa = point(a.x, a.y + wall);
 		const wb = point(b.x, b.y + wall);
 		wallAndFlange(
+			'top',
 			a,
 			b,
 			wa,
@@ -270,6 +313,7 @@ function buildFoldedPerimeter(
 		const wa = point(a.x, a.y - wall);
 		const wb = point(b.x, b.y - wall);
 		wallAndFlange(
+			'bottom',
 			a,
 			b,
 			wa,
@@ -284,6 +328,7 @@ function buildFoldedPerimeter(
 		const wa = point(a.x - wall, a.y);
 		const wb = point(b.x - wall, b.y);
 		wallAndFlange(
+			'left',
 			a,
 			b,
 			wa,
@@ -298,6 +343,7 @@ function buildFoldedPerimeter(
 		const wa = point(a.x + wall, a.y);
 		const wb = point(b.x + wall, b.y);
 		wallAndFlange(
+			'right',
 			a,
 			b,
 			wa,
@@ -315,7 +361,7 @@ function buildFoldedPerimeter(
  */
 function buildJoistPerimeter(
 	settings: PerimeterSettings,
-	{ release, score, hole, tabbedEdge }: EdgeBuilders
+	{ release, score, hole, tabbedEdge, panel }: EdgeBuilders
 ): void {
 	const x = settings.deckX;
 	const y = settings.deckY;
@@ -373,6 +419,24 @@ function buildJoistPerimeter(
 					`joist-fold-${index + 1}`,
 					`joist-fold-${index + 1}:${side}`
 				);
+				// Rolled up, the last panel lies against the underside of the deck.
+				panel({
+					id: `joist-${side}-${index + 1}`,
+					outline: [
+						shifted(edge, 0, offset),
+						shifted(edge, length, offset),
+						shifted(edge, length, offset + width),
+						shifted(edge, 0, offset + width)
+					],
+					hinge: {
+						parent: index ? `joist-${side}-${index}` : 'panel',
+						a: shifted(edge, 0, offset),
+						b: shifted(edge, length, offset),
+						role: `joist-fold-${index + 1}`,
+						bend: SQUARE
+					},
+					lift: index % 2 ? 0.5 : 0
+				});
 				offset += width;
 			});
 			release(edge.start, shifted(edge, 0, fullStripExtent), 'joist-end');
@@ -398,6 +462,18 @@ function buildJoistPerimeter(
 			release(tabStart, tabTipStart, 'joist-lock-tab');
 			tabbedEdge(tabTipStart, tabTipEnd);
 			release(tabTipEnd, tabEnd, 'joist-lock-tab');
+			panel({
+				id: `joist-${side}-lock`,
+				outline: [tabStart, tabEnd, tabTipEnd, tabTipStart],
+				hinge: {
+					parent: `joist-${side}-${panelWidths.length}`,
+					a: tabStart,
+					b: tabEnd,
+					role: 'joist-fold-5',
+					bend: SQUARE
+				},
+				lift: 1
+			});
 
 			const slotWidth = settings.material + settings.joistSlotClearance;
 			const slotCenter = settings.joistHeight + slotWidth;

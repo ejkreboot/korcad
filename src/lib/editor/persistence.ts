@@ -3,7 +3,8 @@ import {
 	PROBE_SETTINGS_KEY,
 	STORAGE_KEY,
 	SURFACE_FILE_KEY,
-	SURFACE_MAP_KEY
+	SURFACE_MAP_KEY,
+	VISITED_KEY
 } from '$lib/core/constants.js';
 import { serializeMaterialPreset, type MaterialPreset } from '$lib/core/design/material.js';
 import {
@@ -54,6 +55,23 @@ export function saveDraft(design: DesignState): boolean {
 		return true;
 	} catch {
 		return false;
+	}
+}
+
+/** Whether KorCad has never been opened in this browser. Storage that cannot be read says nothing, so no. */
+export function isFirstVisit(): boolean {
+	try {
+		return localStorage.getItem(VISITED_KEY) === null;
+	} catch {
+		return false;
+	}
+}
+
+export function markVisited(): void {
+	try {
+		localStorage.setItem(VISITED_KEY, '1');
+	} catch {
+		// A browser that keeps nothing is introduced to KorCad again, which does no harm.
 	}
 }
 

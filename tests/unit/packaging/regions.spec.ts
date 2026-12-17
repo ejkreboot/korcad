@@ -82,7 +82,8 @@ describe('stock regions', () => {
 		const wall = riser.faces.find((face) => face.id === 'wall-bottom')!;
 		const hinge = placeOnFace(point(300, 60), wall);
 		const far = placeOnFace(point(300, 30), wall);
-		expect([hinge.x, hinge.y]).toEqual([0, 0]);
+		expect(hinge.x).toBeCloseTo(0, 9);
+		expect(hinge.y).toBeCloseTo(0, 9);
 		expect(Math.abs(hinge.z - far.z)).toBeCloseTo(30, 5);
 	});
 });
@@ -159,14 +160,16 @@ describe('openings in a part', () => {
 	it('is punched through its face in 3D, with its walls folded inside the part', () => {
 		const assembly = buildAssembly(partOpeningsDesign());
 		const group = (id: string) => assembly.groups.find((g) => g.id === `riser:${id}`)!;
-		const sheets = (id: string) => group(id).parts.filter((part) => part.form === 'sheet');
-		expect(sheets('riser-1')).toHaveLength(1);
-		expect(sheets('riser-1')[0]?.form === 'sheet' && sheets('riser-1')[0]?.holes).toHaveLength(1);
-		expect(sheets('tray-1')).toHaveLength(1);
-		expect(group('riser-1').parts.filter((part) => part.form === 'wall')).toHaveLength(4);
-		// A support with no openings keeps the solid parts it has always had.
-		const plain = buildAssembly(supportDesign());
-		expect(plain.groups.flatMap((g) => g.parts).some((part) => part.form === 'sheet')).toBe(false);
+		const cut = (id: string) =>
+			group(id).parts.filter((part) => part.form === 'sheet' && part.holes.length > 0);
+		expect(cut('riser-1').map((part) => part.panel)).toEqual(['panel']);
+		expect(cut('tray-1').map((part) => part.panel)).toEqual(['bottom']);
+		const flaps = group('riser-1').parts.filter((part) => part.panel?.startsWith('panel/'));
+		expect(flaps.filter((part) => !part.panel?.endsWith('/flange'))).toHaveLength(4);
+		const plain = buildAssembly(supportDesign()).groups.filter((g) => g.id !== 'deck');
+		for (const part of plain.flatMap((g) => g.parts)) {
+			expect(part.form !== 'sheet' || part.holes.length === 0).toBe(true);
+		}
 	});
 
 	it('reports an opening whose part is gone rather than cutting it into the deck', () => {
@@ -236,10 +239,9 @@ describe('cuts straight out of the stock', () => {
 		});
 		expect(opening(design).host.kind).toBe('stock');
 		const riser = buildAssembly(design).groups.find((group) => group.id === 'riser:riser-1')!;
-		const wall = riser.parts.find((part) => part.form === 'sheet');
-		expect(wall?.form === 'sheet' && wall.holes).toHaveLength(1);
-		expect(wall?.form === 'sheet' && Math.abs(wall.frame.v.z)).toBeCloseTo(1, 5);
-		expect(riser.parts.some((part) => part.form === 'wall')).toBe(false);
+		const crossed = riser.parts.filter((part) => part.form === 'sheet' && part.holes.length > 0);
+		expect(crossed.map((part) => part.panel).sort()).toEqual(['flange-right', 'wall-right']);
+		expect(riser.parts.some((part) => part.panel?.startsWith('panel/'))).toBe(false);
 	});
 
 	it('is imported anywhere on a parts sheet, centred on the sheet', () => {

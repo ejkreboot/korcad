@@ -1,4 +1,3 @@
-import { SHEET } from '$lib/core/constants.js';
 import { round, snap, snapWithin } from '$lib/core/units.js';
 import type { PackagingData, Pocket, Support } from './types.js';
 import type { PackagingView } from './view.js';
@@ -72,11 +71,11 @@ export function applyDeckDrag(
 		const limits: number[] = [];
 		if (design.perimeterSides.left) limits.push(design.deckX - design.perimeterFlange);
 		if (design.perimeterSides.right) {
-			limits.push(SHEET - (design.deckX + design.deckW) - design.perimeterFlange);
+			limits.push(design.sheetWidth - (design.deckX + design.deckW) - design.perimeterFlange);
 		}
 		if (design.perimeterSides.bottom) limits.push(design.deckY - design.perimeterFlange);
 		if (design.perimeterSides.top) {
-			limits.push(SHEET - (design.deckY + design.deckH) - design.perimeterFlange);
+			limits.push(design.sheetHeight - (design.deckY + design.deckH) - design.perimeterFlange);
 		}
 		return {
 			perimeterWall: round(
@@ -89,13 +88,13 @@ export function applyDeckDrag(
 		const x = snapWithin(
 			original.x + dx,
 			extents.left,
-			SHEET - extents.right - original.w,
+			design.sheetWidth - extents.right - original.w,
 			snapping
 		);
 		const y = snapWithin(
 			original.y + dy,
 			extents.bottom,
-			SHEET - extents.top - original.h,
+			design.sheetHeight - extents.top - original.h,
 			snapping
 		);
 		const shiftX = x - original.x;
@@ -120,7 +119,12 @@ export function applyDeckDrag(
 	if (action === 'right') {
 		return {
 			deckW: round(
-				snapWithin(original.w + dx, MIN_DECK, SHEET - extents.right - original.x, snapping)
+				snapWithin(
+					original.w + dx,
+					MIN_DECK,
+					design.sheetWidth - extents.right - original.x,
+					snapping
+				)
 			)
 		};
 	}
@@ -130,7 +134,9 @@ export function applyDeckDrag(
 		return { deckY, deckH: round(Math.max(MIN_DECK, snap(top - deckY, snapping))) };
 	}
 	return {
-		deckH: round(snapWithin(original.h + dy, MIN_DECK, SHEET - extents.top - original.y, snapping))
+		deckH: round(
+			snapWithin(original.h + dy, MIN_DECK, design.sheetHeight - extents.top - original.y, snapping)
+		)
 	};
 }
 
@@ -246,7 +252,7 @@ export function applySupportDrag(
 				snapWithin(
 					original.flatX + dx,
 					original.flatX - bounds.left,
-					SHEET - bounds.right + original.flatX,
+					design.sheetWidth - bounds.right + original.flatX,
 					snapping
 				)
 			),
@@ -254,7 +260,7 @@ export function applySupportDrag(
 				snapWithin(
 					original.flatY + dy,
 					original.flatY - bounds.bottom,
-					SHEET - bounds.top + original.flatY,
+					design.sheetHeight - bounds.top + original.flatY,
 					snapping
 				)
 			)

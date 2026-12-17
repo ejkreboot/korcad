@@ -1,4 +1,3 @@
-import { SHEET } from '$lib/core/constants.js';
 import {
 	outlineBounds,
 	outlineDistance,
@@ -76,8 +75,8 @@ function validateSheet(design: DesignState, sheetId: string): Diagnostic[] {
 		if (
 			box.left - margin < 0 ||
 			box.bottom - margin < 0 ||
-			box.right + margin > SHEET ||
-			box.top + margin > SHEET
+			box.right + margin > view.sheetWidth ||
+			box.top + margin > view.sheetHeight
 		) {
 			fail(`${profile.name}: does not fit the sheet`, profile);
 		}

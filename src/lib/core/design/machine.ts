@@ -19,7 +19,8 @@ export const MACHINE_SETTING_KEYS = [
 	'overcut',
 	'cornerStep',
 	'bitWidth',
-	'spindleSpeed'
+	'spindleSpeed',
+	'arcMoves'
 ] as const satisfies readonly (keyof MachineSettings)[];
 
 /**
@@ -62,7 +63,8 @@ export function machineSettings(profile: MachineProfile): MachineSettings {
 		overcut: profile.overcut,
 		cornerStep: profile.cornerStep,
 		bitWidth: profile.bitWidth,
-		spindleSpeed: profile.spindleSpeed
+		spindleSpeed: profile.spindleSpeed,
+		arcMoves: profile.arcMoves
 	};
 }
 

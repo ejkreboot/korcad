@@ -121,6 +121,7 @@ export function createPocketFromPreset(
 		cornerRadius: preset === 'rounded' ? 6.35 : Math.min(w, h) / 2,
 		profile: null,
 		groupId: null,
+		productId: null,
 		x: round(x),
 		y: round(y),
 		w: round(w),

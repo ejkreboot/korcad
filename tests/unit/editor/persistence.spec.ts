@@ -125,7 +125,14 @@ describe('linked files', () => {
 			handle: null,
 			saved: preset
 		});
-		const grid = { columns: 2, rows: 2, inset: 10, heights: [0, 0.1, -0.2, 0.05] };
+		const grid = {
+			width: 609.6,
+			height: 609.6,
+			columns: 2,
+			rows: 2,
+			inset: 10,
+			heights: [0, 0.1, -0.2, 0.05]
+		};
 		saveSurfaceFile({ name: 'table.korcad-surface.json', handle: null, saved: grid });
 		expect(loadSurfaceFile()).toEqual({
 			name: 'table.korcad-surface.json',

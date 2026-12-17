@@ -7,9 +7,22 @@ import type { DocumentHost } from '../workspaces.js';
 
 export type { DocumentHost };
 import { constrainSupportFlat, placeSupport } from './placement.js';
-import type { Enclosure, PackagingData, Pocket, RegionRef, Support } from './types.js';
+import type {
+	Product,
+	BoardTypeId,
+	Enclosure,
+	PackagingData,
+	Pocket,
+	RegionRef,
+	Support
+} from './types.js';
+import { withBoardType } from './boards.js';
+import { createPocket } from './defaults.js';
 import { sizeDeckToEnclosure } from './enclosure.js';
-import { hostFor, pocketSheetId, sameRegion } from './regions.js';
+import { DEFAULT_EASE, openingFor } from './planner.js';
+import { pocketSheetId, sameRegion } from './hosts.js';
+import { addPart, dropParts, enclosureTemplate, reshapePart, updatePart } from './parts.js';
+import { hostFor } from './regions.js';
 import { cutoutPoints, openingOutline } from './geometry.js';
 import { packagingSheetView, packagingView, withPackaging, type PackagingView } from './view.js';
 
@@ -20,7 +33,7 @@ import { packagingSheetView, packagingView, withPackaging, type PackagingView } 
  */
 
 /** The selection kinds packaging gives its entities. */
-export type PackagingSelectionKind = 'pocket' | 'pocket-group' | 'support' | 'enclosure';
+export type PackagingSelectionKind = 'pocket' | 'pocket-group' | 'support' | 'part' | 'enclosure';
 
 // Group membership is fixed when an opening is made.
 const mapPockets = (design: DesignState, id: string, values: Partial<Pocket>) =>
@@ -338,12 +351,72 @@ export function removeSupport(design: DesignState, id: string): DesignState {
 /** The supports cut from a sheet go with it, and so do their openings and its stock cuts. */
 export function releaseSheet(design: DesignState, sheetId: string): DesignState {
 	return withPackaging(design, (data) => {
-		const kept = dropSupports(data, (support) => support.sheetId === sheetId);
+		const kept = dropParts(
+			dropSupports(data, (support) => support.sheetId === sheetId),
+			(part) => part.sheetId === sheetId
+		);
 		return pruneGroups({
 			...kept,
 			pockets: kept.pockets.filter(({ host }) => host.kind !== 'stock' || host.sheetId !== sheetId)
 		});
 	});
+}
+
+/** Adds a product, with an opening for it in the middle of the deck. */
+export function addProduct(design: DesignState, product: Product, pocketId: string): DesignState {
+	const { deckX, deckY, deckW, deckH } = packagingView(design);
+	const middle = { x: deckX + deckW / 2 - 0.5, y: deckY + deckH / 2, w: 1, h: 0 };
+	const pocket = createPocket({
+		id: pocketId,
+		name: product.name,
+		productId: product.id,
+		wallDepth: 0,
+		...openingFor(product, middle)
+	});
+	return withPackaging(design, (data) => ({
+		...data,
+		products: [...data.products, product],
+		pockets: [...data.pockets, pocket]
+	}));
+}
+
+/** Changes a product, and the openings that hold it with it when its size does. */
+export function updateProduct(
+	design: DesignState,
+	id: string,
+	values: Partial<Omit<Product, 'id'>>
+): DesignState {
+	const was = packagingView(design).products.find((product) => product.id === id);
+	if (!was) return design;
+	const product = { ...was, ...values };
+	const changed = withPackaging(design, (data) => ({
+		...data,
+		products: data.products.map((item) => (item.id === id ? product : item))
+	}));
+	const resized = (['length', 'width', 'ease'] as const).some((key) => product[key] !== was[key]);
+	if (!resized || !(product.length > 0 && product.width > 0)) return changed;
+	return updatePockets(
+		changed,
+		packagingView(changed)
+			.pockets.filter((pocket) => pocket.productId === id)
+			.map((pocket) => ({ id: pocket.id, values: openingFor(product, pocket) }))
+	);
+}
+
+/** Takes a product out. Its openings stay, holding nothing, since they may have been worked on. */
+export function removeProduct(design: DesignState, id: string): DesignState {
+	return withPackaging(design, (data) => ({
+		...data,
+		products: data.products.filter((product) => product.id !== id),
+		pockets: data.pockets.map((pocket) =>
+			pocket.productId === id ? { ...pocket, productId: null } : pocket
+		)
+	}));
+}
+
+/** Deletes a part made from a template, with the openings cut into it. */
+export function removePart(design: DesignState, id: string): DesignState {
+	return withPackaging(design, (data) => pruneGroups(dropParts(data, (part) => part.id === id)));
 }
 
 const selectedId = (host: DocumentHost, kind: PackagingSelectionKind): string | null =>
@@ -376,6 +449,15 @@ export function packagingActions(host: DocumentHost) {
 		},
 		get enclosureSelected() {
 			return selectedId(host, 'enclosure') !== null;
+		},
+		/** Cuts the insert from another type of board, at its nominal thickness. */
+		setBoardType(id: BoardTypeId) {
+			host.update((design) => withBoardType(design, id));
+		},
+		setBoardColor(face: 'outside' | 'inside', color: string) {
+			host.update((design) =>
+				withPackaging(design, (data) => ({ ...data, board: { ...data.board, [face]: color } }))
+			);
 		},
 		/** Changes the box the insert goes in, or takes it away with `null`. */
 		setEnclosure(enclosure: Enclosure | null) {
@@ -443,6 +525,49 @@ export function packagingActions(host: DocumentHost) {
 		},
 		removeSupport(id: string) {
 			host.update((design) => removeSupport(design, id));
+		},
+
+		addProduct() {
+			const product: Product = {
+				id: crypto.randomUUID(),
+				name: `Product ${host.design.workspaces.packaging!.products.length + 1}`,
+				length: 100,
+				width: 60,
+				height: 40,
+				ease: DEFAULT_EASE
+			};
+			host.update((design) => addProduct(design, product, crypto.randomUUID()));
+		},
+		updateProduct(id: string, values: Parameters<typeof updateProduct>[2]) {
+			host.update((design) => updateProduct(design, id, values));
+		},
+		removeProduct(id: string) {
+			host.update((design) => removeProduct(design, id));
+		},
+		get selectedPartId() {
+			return selectedId(host, 'part');
+		},
+		selectPart(id: string) {
+			host.select({ kind: 'part', id });
+		},
+		updatePart(id: string, values: Parameters<typeof updatePart>[2]) {
+			host.update((design) => updatePart(design, id, values));
+		},
+		reshapePart(id: string, values: Parameters<typeof reshapePart>[2]) {
+			host.update((design) => reshapePart(design, id, values));
+		},
+		previewPart(id: string, values: Parameters<typeof updatePart>[2]) {
+			host.preview((design) => updatePart(design, id, values));
+		},
+		removePart(id: string) {
+			host.update((design) => removePart(design, id));
+		},
+		/** Adds the enclosing box itself as a part to cut, and selects it. */
+		cutEnclosure(box: Enclosure) {
+			const { template, values } = enclosureTemplate(box);
+			const added = addPart(host.design, template, () => crypto.randomUUID(), values);
+			host.update(() => ({ ...added.design, activeSheetId: added.part.sheetId }));
+			host.select({ kind: 'part', id: added.part.id });
 		},
 
 		previewPackaging(values: Partial<PackagingData>) {

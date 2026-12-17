@@ -1,5 +1,6 @@
 import { point, type Point } from '$lib/core/geometry/primitives.js';
-import { clamp } from '$lib/core/units.js';
+import { clamp, round, snapWithin } from '$lib/core/units.js';
+import { partBounds } from '$lib/features/packaging/parts.js';
 import type { EditorState } from '$lib/editor/state.svelte.js';
 import type { ToolState } from '$lib/editor/tools.svelte.js';
 import {
@@ -22,7 +23,6 @@ import {
 import { supportAssemblyOrigin } from '$lib/features/packaging/mounting.js';
 import { hostFor } from '$lib/features/packaging/regions.js';
 import { openingOutline } from '$lib/features/packaging/geometry.js';
-import { SHEET } from '$lib/core/constants.js';
 import {
 	createPocketFromPreset,
 	createSupportFromPreset,
@@ -58,7 +58,12 @@ export function createPackagingCanvas(editor: EditorState, tools: ToolState): Ca
 	};
 
 	/** An opening may go anywhere on the stock: it is only a path the knife cuts. */
-	const SHEET_AREA: Area = { left: 0, right: SHEET, bottom: 0, top: SHEET };
+	const sheetArea = (): Area => ({
+		left: 0,
+		right: editor.design.stock.sheetWidth,
+		bottom: 0,
+		top: editor.design.stock.sheetHeight
+	});
 
 	const inArea = (stock: Point, area: Area): Point =>
 		point(clamp(stock.x, area.left, area.right), clamp(stock.y, area.bottom, area.top));
@@ -77,7 +82,7 @@ export function createPackagingCanvas(editor: EditorState, tools: ToolState): Ca
 		if (!original) return null;
 		actions.selectPocketGroup(id);
 		const members = pocketGroupMembers(editor.design, id);
-		const area = SHEET_AREA;
+		const area = sheetArea();
 		const start = inArea(stock, area);
 		return {
 			move(current: Point) {
@@ -108,7 +113,7 @@ export function createPackagingCanvas(editor: EditorState, tools: ToolState): Ca
 	/** Where a draft corner may go: a tray's opening stays on the deck, anything else on the sheet. */
 	function draftPoint(stock: Point): Point {
 		if (drawsOnDeck()) return toDeck(stock);
-		return tools.tool === 'cutout' ? inArea(stock, SHEET_AREA) : stock;
+		return tools.tool === 'cutout' ? inArea(stock, sheetArea()) : stock;
 	}
 
 	function press(target: Element, stock: Point): CanvasGesture | null {
@@ -130,6 +135,24 @@ export function createPackagingCanvas(editor: EditorState, tools: ToolState): Ca
 						support.id,
 						applySupportPlacement(dragView(), live, origin, stock, current)
 					);
+				}
+			};
+		}
+		const partTarget = target.closest<HTMLElement>('[data-part]');
+		if (partTarget) {
+			const part = actions.view.parts.find((item) => item.id === partTarget.dataset.part);
+			const bounds = part && partBounds(actions.view, part);
+			if (!part || !bounds) return null;
+			actions.selectPart(part.id);
+			const { sheetWidth, sheetHeight } = editor.design.stock;
+			return {
+				move(current) {
+					const along = (from: number, by: number, low: number, high: number, sheet: number) =>
+						round(snapWithin(from + by, from - low, from + sheet - high, tools.snapEnabled));
+					actions.previewPart(part.id, {
+						flatX: along(part.flatX, current.x - stock.x, bounds.left, bounds.right, sheetWidth),
+						flatY: along(part.flatY, current.y - stock.y, bounds.bottom, bounds.top, sheetHeight)
+					});
 				}
 			};
 		}
@@ -176,7 +199,7 @@ export function createPackagingCanvas(editor: EditorState, tools: ToolState): Ca
 			const type = pocketTarget.dataset.handle ? 'resize' : 'move';
 			const handle = (pocketTarget.dataset.handle as Corner | undefined) ?? null;
 			const original = { x: pocket.x, y: pocket.y, w: pocket.w, h: pocket.h };
-			const area = SHEET_AREA;
+			const area = sheetArea();
 			const start = inArea(stock, area);
 			return {
 				move(current) {

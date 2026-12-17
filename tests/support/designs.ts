@@ -8,6 +8,8 @@ import {
 	packagingSheetView,
 	type PackagingView
 } from '$lib/features/packaging/view.js';
+import { addPart } from '$lib/features/packaging/parts.js';
+import { TEMPLATES } from '$lib/features/packaging/templates.js';
 import type { DragView } from '$lib/features/packaging/manipulation.js';
 import { createFlatPartsEntity } from '$lib/features/flat-parts/defaults.js';
 
@@ -22,7 +24,8 @@ export type DesignPatch = Partial<StockSettings> &
 const STOCK_KEYS: readonly (keyof StockSettings)[] = [
 	'units',
 	'material',
-	'boardFinish',
+	'sheetWidth',
+	'sheetHeight',
 	'grainDirection',
 	'minimumWeb',
 	'tabWidth',
@@ -227,12 +230,23 @@ export function routerDesign(): DesignState {
 }
 
 /** Every fixture, with the slug its golden artifacts are named after. */
+/** A small mailer made from a template beside a small deck, with folds going both ways from the bridge. */
+export function templateDesign(): DesignState {
+	const deck = patchDesign(createDefaultDesign(), { deckW: 150, deckH: 150, perimeterWall: 20 });
+	const ids = ['mailer', 'bridge'];
+	return ids.reduce((design, id) => {
+		const template = TEMPLATES.find((item) => item.id === id)!;
+		return addPart(design, template, () => id, { L: 120, W: 80, H: 30 }).design;
+	}, deck);
+}
+
 export const FIXTURE_DESIGNS: readonly (readonly [string, () => DesignState])[] = [
 	['folded-pocket', foldedDesign],
 	['joist-perimeter', joistDesign],
 	['tray-and-riser', supportDesign],
 	['router-openings', routerDesign],
-	['part-openings', partOpeningsDesign]
+	['part-openings', partOpeningsDesign],
+	['template-mailer', templateDesign]
 ];
 
 /**

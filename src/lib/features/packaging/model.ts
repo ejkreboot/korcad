@@ -10,11 +10,13 @@ import {
 	supportOwner,
 	type PackagingGeometry
 } from './paths.js';
+import { pocketSheetId } from './hosts.js';
 import { packagingSheetView } from './view.js';
 import { annotateFoldPaths } from './folds.js';
-import { cutoutPoints, openingCutPoints, pocketPaths } from './geometry.js';
+import { cutoutPoints, openingCurves, openingCutPoints, pocketPaths } from './geometry.js';
 import { exteriorPaths } from './perimeter.js';
 import { riserPaths } from './supports.js';
+import { layOut } from './parts.js';
 
 const NO_SIDES = { top: false, right: false, bottom: false, left: false } as const;
 
@@ -96,7 +98,8 @@ export function allGeometry(document: DesignState, sheetId = document.activeShee
 				closed: true,
 				cam: INTERIOR_HOLE,
 				role: 'router-opening',
-				owner: pocketOwner(pocket)
+				owner: pocketOwner(pocket),
+				curves: openingCurves(pocket)
 			};
 			return opening;
 		});
@@ -119,16 +122,10 @@ export function allGeometry(document: DesignState, sheetId = document.activeShee
 	}
 
 	// Every region cut from this sheet takes its openings with it: the deck's
-	// when this is the deck sheet, and those of each support whose net is here.
-	const sheetSupportIds = new Set(
-		design.supports
-			.filter((support) => support.sheetId === design.activeSheetId)
-			.map((support) => support.id)
-	);
+	// when this is the deck sheet, and those of each part whose net is here.
 	// A cut into bare stock, or across a part's edge, is cut on its sheet all the same.
 	const cutOnThisSheet = (pocket: Pocket) =>
-		(pocket.host.kind === 'support' && sheetSupportIds.has(pocket.host.supportId)) ||
-		(pocket.host.kind === 'stock' && pocket.host.sheetId === design.activeSheetId);
+		pocket.host.kind !== 'deck' && pocketSheetId(design, pocket) === design.activeSheetId;
 	const interior = [
 		...(isDeckSheet
 			? [
@@ -143,7 +140,14 @@ export function allGeometry(document: DesignState, sheetId = document.activeShee
 		.filter((support) => support.sheetId === design.activeSheetId)
 		.flatMap((support) => riserPaths(support, design));
 
-	const paths = [...interior, ...supports, ...exterior.paths];
+	const parts = design.parts
+		.filter((part) => part.sheetId === design.activeSheetId)
+		.flatMap((part) => {
+			const layout = layOut(design, part);
+			return layout.ok ? layout.net.paths : [];
+		});
+
+	const paths = [...interior, ...supports, ...parts, ...exterior.paths];
 	return {
 		paths: annotateFoldPaths(
 			[

@@ -1,5 +1,4 @@
-import { SHEET } from '$lib/core/constants.js';
-import { assemblyBounds, type Bounds3 } from '$lib/core/assembly/model.js';
+import { assemblyBounds, type Assembly, type Bounds3 } from '$lib/core/assembly/model.js';
 import {
 	lengthText,
 	NO_ANNOTATIONS,
@@ -14,7 +13,7 @@ import { buildAssembly } from './assembly.js';
 import { BOX_CATALOG, type CatalogBox } from './box-catalog.js';
 import { DEFAULT_CLEARANCE } from './defaults.js';
 import { perimeterExtents } from './perimeter.js';
-import type { Enclosure } from './types.js';
+import type { Enclosure, PackagingData, Product } from './types.js';
 import { packagingView, withPackaging } from './view.js';
 
 /**
@@ -61,14 +60,33 @@ export type EnclosureFit = {
 	readonly state: 'clear' | 'tight' | 'blocked';
 };
 
+/** The insert itself: neither the parts stood beside it nor what it holds. */
+export const insertGroups = ({ groups }: Assembly) =>
+	groups.filter((group) => !/^(part|product):/.test(group.id));
+
 /** The folded insert's bounds: the deck, its walls, and every support. */
 export function insertBounds(design: DesignState): Bounds3 {
 	return (
-		assemblyBounds(buildAssembly(design).groups) ?? {
+		assemblyBounds(insertGroups(buildAssembly(design))) ?? {
 			min: { x: 0, y: 0, z: 0 },
 			max: { x: 0, y: 0, z: 0 }
 		}
 	);
+}
+
+/** The products that stand in an opening of the design. */
+const packedProducts = (data: PackagingData): readonly Product[] =>
+	data.products.filter(({ id }) => data.pockets.some((pocket) => pocket.productId === id));
+
+/**
+ * Everything that has to go in the box: the insert, and as high as the tallest
+ * product standing in it, which is on the same floor.
+ */
+export function packedBounds(design: DesignState): Bounds3 {
+	const { min, max } = insertBounds(design);
+	const data = design.workspaces.packaging;
+	const tallest = data ? packedProducts(data).map((product) => product.height) : [];
+	return { min, max: { ...max, z: Math.max(max.z, ...tallest.map((height) => min.z + height)) } };
 }
 
 export function fitInsert(insert: Bounds3, box: Enclosure): EnclosureFit {
@@ -147,13 +165,13 @@ export function sizeDeckToEnclosure(design: DesignState): DesignState {
 	if (deckW <= 0 || deckH <= 0) return design;
 	const extents = perimeterExtents(view);
 	// Rounded inward to a micron, so a blank set against an edge is never a hair past it.
-	const placed = (at: number, size: number, before: number, after: number) => {
+	const placed = (at: number, size: number, before: number, after: number, sheet: number) => {
 		const first = Math.ceil(before * 1000) / 1000;
-		const last = Math.floor((SHEET - after - size) * 1000) / 1000;
+		const last = Math.floor((sheet - after - size) * 1000) / 1000;
 		return last < first ? round((first + last) / 2) : clamp(at, first, last);
 	};
-	const deckX = placed(view.deckX, deckW, extents.left, extents.right);
-	const deckY = placed(view.deckY, deckH, extents.bottom, extents.top);
+	const deckX = placed(view.deckX, deckW, extents.left, extents.right, view.sheetWidth);
+	const deckY = placed(view.deckY, deckH, extents.bottom, extents.top, view.sheetHeight);
 	const dx = deckX - view.deckX;
 	const dy = deckY - view.deckY;
 	return withPackaging(design, (data) => ({
@@ -198,6 +216,15 @@ export function validateEnclosure(design: DesignState): Diagnostic[] {
 		over(spare.y, 'deep for the box');
 		over(spare.z, 'tall for the box');
 	}
+	// Products stand on the floor of the box beside the insert, so each is its own height.
+	for (const product of packedProducts(data)) {
+		const over = product.height - box.height;
+		if (over > FIT_TOLERANCE) {
+			errors.push(
+				`${product.name} is ${lengthText(over, design.stock.units)} too tall for the box`
+			);
+		}
+	}
 	return errors.map((message) => ({ message: `${name}: ${message}`, target }));
 }
 
@@ -227,7 +254,7 @@ const BOX_OFFSET = 16;
 export function packagingAnnotations(design: DesignState, sheetId: string): Annotations {
 	const data = design.workspaces.packaging;
 	if (!data || sheetId !== data.deckSheetId) return NO_ANNOTATIONS;
-	const { units } = design.stock;
+	const { units, sheetWidth, sheetHeight } = design.stock;
 	const { deckX, deckY, deckW, deckH, enclosure } = data;
 	const across = (left: number, right: number, y: number, offset: number): Dimension => ({
 		from: { x: left, y },
@@ -251,8 +278,8 @@ export function packagingAnnotations(design: DesignState, sheetId: string): Anno
 	return {
 		dimensions: [
 			...dimensions,
-			across(left, right, top, top + BOX_OFFSET < SHEET ? BOX_OFFSET : -BOX_OFFSET),
-			up(right, bottom, top, right + BOX_OFFSET < SHEET ? -BOX_OFFSET : BOX_OFFSET)
+			across(left, right, top, top + BOX_OFFSET < sheetHeight ? BOX_OFFSET : -BOX_OFFSET),
+			up(right, bottom, top, right + BOX_OFFSET < sheetWidth ? -BOX_OFFSET : BOX_OFFSET)
 		],
 		guides: [
 			{

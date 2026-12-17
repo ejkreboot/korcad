@@ -45,7 +45,14 @@ describe('a linked surface file', () => {
 	it("replaces the map's measurements, leaving whether programs follow it as it was", () => {
 		const editor = createEditorState(foldedDesign());
 		editor.setSurfaceMap({ ...createSurfaceMap(), enabled: true });
-		const grid = { columns: 2, rows: 2, inset: 10, heights: [0, 0.1, -0.2, 0.05] };
+		const grid = {
+			width: 609.6,
+			height: 609.6,
+			columns: 2,
+			rows: 2,
+			inset: 10,
+			heights: [0, 0.1, -0.2, 0.05]
+		};
 		editor.openSurfaceFile(grid, file('table.json'));
 		expect(editor.surfaceMap).toEqual({ enabled: true, ...grid });
 		expect(editor.surfaceUnsaved).toBe(false);

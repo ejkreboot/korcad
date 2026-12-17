@@ -1,3 +1,4 @@
+import type { Template } from './templates.js';
 import type { Point } from '$lib/core/geometry/primitives.js';
 import type { EntityGroup, FoldDirection, Side, SideFlags } from '$lib/core/design/types.js';
 
@@ -31,6 +32,7 @@ export type PocketPurpose =
 export type RegionRef =
 	| { readonly kind: 'deck' }
 	| { readonly kind: 'support'; readonly supportId: string }
+	| { readonly kind: 'part'; readonly partId: string }
 	| { readonly kind: 'stock'; readonly sheetId: string };
 
 export type Pocket = {
@@ -56,6 +58,8 @@ export type Pocket = {
 	readonly profile: readonly Point[] | null;
 	/** The imported drawing this opening belongs to, which it moves and scales with; `null` alone. */
 	readonly groupId: string | null;
+	/** The product that stands in this opening; `null` for none. */
+	readonly productId: string | null;
 	/** Offset of the drawn name label from its default corner. */
 	readonly labelOffset?: Point;
 };
@@ -132,6 +136,57 @@ export type Support = {
 	readonly labelOffset?: Point;
 };
 
+export type BoardTypeId =
+	| 'f-flute'
+	| 'e-flute'
+	| 'b-flute'
+	| 'c-flute'
+	| 'a-flute'
+	| 'bc-flute'
+	| 'cardstock-65'
+	| 'cardstock-80'
+	| 'cardstock-110'
+	| 'chipboard-30'
+	| 'chipboard-50';
+
+/**
+ * The board the insert is cut from, as it is named and as it looks. How thick
+ * it is belongs to the stock, where every sheet and program reads it.
+ */
+export type Board = {
+	readonly type: BoardTypeId;
+	/** The face that is up while the sheet is cut, as `#rrggbb`. */
+	readonly outside: string;
+	readonly inside: string;
+};
+
+/** What is being packed, as a box it would just go in. It stands on the floor of the package. */
+export type Product = {
+	readonly id: string;
+	readonly name: string;
+	readonly length: number;
+	readonly width: number;
+	readonly height: number;
+	/** Room left around it in its opening. */
+	readonly ease: number;
+};
+
+/** A folded part made from a template, at sizes of its own. */
+export type TemplatePart = {
+	readonly id: string;
+	readonly name: string;
+	readonly templateId: string;
+	/** Its template's parameters, in millimeters. */
+	readonly values: Readonly<Record<string, number>>;
+	readonly sheetId: string;
+	/** Where its first panel's corner is cut. */
+	readonly flatX: number;
+	readonly flatY: number;
+	/** Cut with its length up the sheet rather than across. */
+	readonly turned: boolean;
+	readonly labelOffset?: Point;
+};
+
 /**
  * How a box closes: a `mailer` by a lid hinged along its length and tucked in
  * at the front, a `carton` by four flaps.
@@ -197,6 +252,12 @@ export type PackagingData = {
 	readonly supports: readonly Support[];
 	/** The box the insert is made for, or `null` when it stands alone. */
 	readonly enclosure: Enclosure | null;
+	readonly board: Board;
+	readonly products: readonly Product[];
+	/** Folded parts made from templates, such as a box to cut rather than buy. */
+	readonly parts: readonly TemplatePart[];
+	/** The templates those parts use that are not KorCad's own, kept so the file is whole. */
+	readonly templates: readonly Template[];
 };
 
 declare module '$lib/core/design/workspace.js' {

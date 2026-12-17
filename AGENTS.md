@@ -17,7 +17,8 @@ Each sheet is drawn in a **workspace** and cut with a named **tool** (drag knife
 
 Both workspaces share compensation, holding tabs, SVG and design-file export, G-code export,
 toolpath simulation, and running a sheet's programs on a GRBL machine over USB, with a stop for
-each tool change. Stock is a fixed 24 in square sheet with its origin at the lower left.
+each tool change. Stock is a rectangular sheet of any size (24 in square to begin with), its origin
+at the lower left.
 
 ## Preferences
 
@@ -65,11 +66,12 @@ src/lib/
                  dimensions (plan measurements and reference outlines),
                  material (preset files)
     cam/         stages, compensation, routing, tabs (router bridges), gcode, simulation,
-                 surface (the table's surface map)
+                 surface (the table's surface map), arcs (G2 and G3 from declared curves)
     export/      svg, design-file (envelope)
     import/      svg (a DOM-free SVG reader: outlines in mm, Y up), outlines (specks,
                  duplicates, winding, nesting depth)
-    assembly/    model.ts: generic plates, walls, and draggable groups
+    fold/        net (panels joined at hinges, and folding them), formula (template arithmetic)
+    assembly/    model.ts: boards, blocks, and draggable groups for the viewer
     grbl/        protocol (GRBL 1.1 lines in and out, streamable programs), probing (settings,
                  order, readings), controller (the command queue, guards, moves, probes,
                  streaming, and stop), job (a sheet's programs, when Z0 is set again)
@@ -78,8 +80,11 @@ src/lib/
     document.ts    createDefaultDesign, normalizeState, parseDesign
     packaging/     types, view, actions, geometry/perimeter/supports, folds, levels, mounting,
                    anchoring, placement, paths (CAM intent), assembly, validation, gcode,
-                 enclosure (fit, plan dimensions, sizing the deck), box-catalog (Uline's
-                 sizes), enclosure-assembly (the insert in its box),
+                   boards (types, colours, how they look), enclosure (fit, plan dimensions,
+                   sizing the deck), box-catalog (Uline's sizes), enclosure-assembly (the insert
+                   in its box), templates (the format and built-in styles), template-net (one laid
+                   out), parts (template parts in the document), hosts (what an opening is cut
+                   into), planner (a design from a product),
                    import (SVG outlines to deck openings)
     flat-parts/    types, view, actions, geometry, validation, manipulation, presets,
                    import (SVG outlines to parts and holes by nesting depth)
@@ -89,8 +94,8 @@ src/lib/
                  the UI), programs (a sheet's programs, shared by export and Run), shortcuts
   viewer/        assembly-scene.ts: the only module that imports Three.js
   components/
-    editor/      the shell: Canvas, Inspector, Toolbar, SheetTabs, WorkspaceSwitcher,
-                 AssemblyViewer, SimulationDialog, CollapsiblePanel, MachinePanel,
+    editor/      the shell: TopBar, ToolRail, Canvas, Inspector, StartDialog, SheetTabs,
+                 WorkspaceSwitcher, AssemblyViewer, SimulationDialog, CollapsiblePanel, MachinePanel,
                  SurfaceMapPanel, RunPanel, FileLink, ProblemList
     workspaces/  index.ts (UI registry), packaging/, flat-parts/: inspectors, canvas layers, controllers
     icons/       vendored Material Symbols path data, Icon.svelte, and MaskIcon.svelte
@@ -115,7 +120,7 @@ Tests enforce these boundaries:
 ```ts
 type DesignState = {
 	name: string; // the project's, empty until named; files are named after it
-	stock: StockSettings; // units, material, finish, grain, minimum web, tab width/count/height
+	stock: StockSettings; // units, thickness, sheet size, grain, minimum web, tab width/count/height
 	toolpathOrder: ToolpathOrder;
 	machineProfiles: MachineProfile[];
 	sheets: Sheet[]; // { id, name, workspace, machineProfileId }
@@ -184,6 +189,24 @@ type DesignState = {
   (`LinkedFile`: name, handle, what was saved) outside the document and undo, and is unsaved
   when the current values differ from it; the page stores links under `MATERIAL_FILE_KEY` and
   `SURFACE_FILE_KEY`, without the handle.
+- **One net per part.** Every folded part is described once, as panels joined at hinges
+  (`core/fold/net.ts`). `deckNet`, `supportNet`, `pocketPanels`, and `templateNet` draw a part's
+  cuts and creases and, from the same points, the panels they leave. Regions, openings, and the
+  whole 3D model come from those panels, folded by `foldNet`; `assembly.ts` knows no kind of part.
+  Never work out a folded shape by hand: add the panel where its cut is drawn. A fold is `down`
+  away from the outside face, and the 3D model folds the way the board is creased. Folded shapes
+  use the net drawn without fold allowance. Emitted paths are golden, so a builder's path order
+  and points stay put when its panels change.
+- **Templates.** `templates.ts` holds box and insert styles as data: a tree of flaps with formulas
+  over named sizes and `t`, the board's thickness. Formulas are parsed, never evaluated as code. A
+  `TemplatePart` names its template and sizes; a template from a file is kept in the design
+  (`PackagingData.templates`) while a part uses it. `readTemplate` refuses a bad file with a
+  reason. A new style is a new entry there, plus a check in `templates.spec.ts` that it folds to
+  the size it promises. The deck's perimeters and the supports keep builders of their own.
+- **Products and the planner.** `Pocket.productId` says what stands in an opening. Changing a
+  product resizes its openings. `planPack` works a whole design out from a product, a count, and a
+  box; the start dialog draws from the same function, so its picture is what it makes. A box must
+  take the products as well as the insert (`packedBounds`).
 - **Enclosing box.** `PackagingData.enclosure` is the bought box the insert goes in, or `null`,
   measured by its inside and saved with its dimensions even when it came from the catalog. It is
   never cut. Fit is judged against the bounds of the folded insert (`assemblyBounds` over
@@ -192,6 +215,15 @@ type DesignState = {
   (`enclosure`), which is how its diagnostic opens its panel. `BOX_CATALOG` holds rows as the
   supplier's page writes them, with the date read; change them only against that page, and never
   fill in what it does not say. An `AssemblyGroup` marked `enclosure` fades by its own control.
+- **Board.** `PackagingData.board` names the board and its face colours (`boards.ts`); the
+  thickness stays `stock.material`, which is what cuts. `withBoardType` sets both at once. The
+  outside face is the one up on the table. Every `AssemblyPart` says which way that face points
+  once folded (`facing`), and a group lists its `folds`, because an edge along a fold shows the
+  outside liner and only a cut edge shows the core. The viewer sorts each mesh's triangles by
+  these (`splitFaces`) and lays texture in millimetres.
+- **Stock size** is `stock.sheetWidth` and `sheetHeight`. Anything that needs it takes a `SheetSize`
+  or a view that has one; `SHEET` is only the default. The program header states it in the
+  operator's units. The surface map has a size of its own, since it measures a table.
 - **Plan annotations.** `Workspace.annotations` returns `Dimension`s and reference `Guide`s, which
   the canvas draws and `designSvg` puts in a group of their own. They are not geometry, so no
   program contains them.
@@ -204,7 +236,8 @@ type DesignState = {
 
 ### Editor state
 
-A `ToolPreset` is dragged as a box unless its `gesture` is `outline`: then the canvas clicks
+A `ToolPreset` is dragged as a box unless its `gesture` says otherwise: `place` adds it whole
+through `Workspace.place`, and with `outline` the canvas clicks
 out vertices (`editor/outline-draft.ts`, held in `tools.outline`, cleared whenever the tool
 changes) and hands the closed outline to `CanvasController.finishOutline`. Nothing closes an
 outline automatically; a click within `CLOSE_RADIUS_PX` of the first vertex closes it, and
@@ -290,6 +323,13 @@ Never mutate inputs along the way.
   through `gcodeOptions().headerNotes`. A sheet exports a crease program and a cut program only
   when something on it is creased from the back (`programOperations`); otherwise it exports
   one cut program.
+- **Arcs.** A path declares the circles its curves lie on (`DesignPath.curves`). With a router
+  profile's `arcMoves` on (off by default), `arcMoves` in `core/cam/arcs.ts` turns runs of planned
+  points about a declared centre into G2 and G3. Points that only happen to lie on a circle, such
+  as a polygon's corners, declare none and stay lines. GRBL refuses an arc whose ends differ in
+  radius, so each centre is put exactly between its ends. The simulator reads arcs; the surface
+  map turns them back into lines, because depth changes along them. Imported outlines and knife
+  cuts are always lines.
 - **Surface map.** When it is on, `applySurfaceMap` bends the finished program to follow the
   table, as the last step before export and simulation; off, it returns the program unchanged,
   so goldens never see it. Every Z at or below zero is raised by the table's height there
@@ -359,14 +399,19 @@ Never mutate inputs along the way.
   by `MaskIcon.svelte` as a mask over `currentColor`, so stroke and fill alike follow button
   states like any other icon. Keep their text converted to paths: a mask image can only use
   fonts installed on the viewer's machine. An
-  icon-only control gets `aria-label` and `title`, and toggles use `aria-pressed`. Group toolbar
-  items in boxed groups (Workspace and drawing tools; Edit and view; Export), each a
-  `role="group"` with an `aria-label`; boxes rather than dividers, so a wrapped row never starts
-  with one. File leads the row as a borderless menu-bar item in words (new project per
-  workspace, open, save): a new-document glyph reads as "add a sheet" in a multi-sheet app. The
-  workspace switcher is a chooser, not a menu, so it shows its current value and heads the tool
-  box whose tools it decides.
-  Material and Tool panels are `CollapsiblePanel`s, collapsed by default.
+  icon-only control gets `aria-label` and `title`, and toggles use `aria-pressed`.
+- **Layout.** A slim top bar (File, the project's name, the workspace, the view, undo, and exports),
+  a tool rail, the drawing, a status bar, and settings on the right in two tabs: **Design** (the
+  selection first, then products, box, and material) and **Make** (tool, machine, surface, run).
+  Both tabs stay mounted. Picking a part brings Design forward, and a diagnostic brings the tab
+  its panel is in. The view is flat, 3D, or both. Below 860px the page scrolls, drawing first, and
+  two fingers pan and zoom it. The workspace switcher is a chooser, not a menu, so it shows its
+  current value. Words are used on commands, and glyphs on tools.
+- **Look.** Colours, radii, and shadows are the variables at the top of `app.css`. The logo's navy
+  is for words and primary actions, its blue only for what is chosen, and red and amber only for
+  what is wrong. Divide with hairlines and space, not boxes within boxes.
+- **First visit.** `StartDialog` opens once (`VISITED_KEY`) on the default workspace's `starter`;
+  e2e's `gotoEditor` starts past it, and `togglePanel` finds a panel in its tab.
 
 ## Priorities
 
@@ -375,11 +420,12 @@ and the empty crease program is gone.
 
 Next directions:
 
-- Configurable stock size and origin, with the header generated from them instead of the fixed
-  24 in text.
+- Graphics: stickers, logos, and printed faces. Each belongs on a panel of a net, which is what
+  says where it is on the sheet and in 3D. Keep images out of the draft's `localStorage`.
+- A stock origin other than the lower left.
 - Ramped or helical plunges for routers, a choice of climb or conventional milling, and a
   finishing pass.
-- Postprocessor profiles (GRBL, LinuxCNC, Mach3), including optional G2/G3 arc output. Running
+- Postprocessor profiles (GRBL, LinuxCNC, Mach3). Arcs from imported outlines. Running
   jobs assumes GRBL 1.1 and its 128-byte receive buffer.
 - Jobs: restart a failed program from a chosen line, with a safe approach to it. Jog from a
   physical gamepad (the Gamepad API).
@@ -391,10 +437,6 @@ Next directions:
   which needs release ordering by depth. Export a multi-sheet job as a zip.
 - Rotate (imported groups can), copy, paste, and keyboard nudge for the selection. A canvas
   rotation handle for groups.
-- A first-run choice of workspace. File > New … project already starts a project in either
-  workspace, but a fresh browser still opens a packaging deck.
-- Move `stock.boardFinish` into `PackagingData`: only the packaging 3D preview reads it (a
-  document shape change).
 - Packaging: port the calibration coupon, edit fold direction by clicking a fold on the canvas,
   and add bridge tabs on the routed deck outline.
 - Later: laser and vinyl tools, with `engrave`, `mark`, and `drill` operations. Geometric hit

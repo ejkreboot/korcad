@@ -1,4 +1,5 @@
-import type { BoardFinish, GrainDirection, StockSettings } from './types.js';
+import { SHEET } from '$lib/core/constants.js';
+import type { GrainDirection, StockSettings } from './types.js';
 
 /**
  * A material preset: the settings of the Material panel, kept in a file of
@@ -16,7 +17,13 @@ export const MATERIAL_VERSION = 1;
  */
 export type MaterialSettings = Pick<
 	StockSettings,
-	'material' | 'boardFinish' | 'grainDirection' | 'minimumWeb' | 'tabWidth' | 'tabHeight'
+	| 'material'
+	| 'sheetWidth'
+	| 'sheetHeight'
+	| 'grainDirection'
+	| 'minimumWeb'
+	| 'tabWidth'
+	| 'tabHeight'
 >;
 
 /** One workspace's part of a preset, such as packaging's fold allowance. */
@@ -29,12 +36,12 @@ export type MaterialPreset = {
 };
 
 const GRAIN_DIRECTIONS: readonly GrainDirection[] = ['x', 'y', 'unknown'];
-const BOARD_FINISHES: readonly BoardFinish[] = ['kraft', 'white', 'printed'];
 
 export function materialSettings(stock: StockSettings): MaterialSettings {
 	return {
 		material: stock.material,
-		boardFinish: stock.boardFinish,
+		sheetWidth: stock.sheetWidth,
+		sheetHeight: stock.sheetHeight,
 		grainDirection: stock.grainDirection,
 		minimumWeb: stock.minimumWeb,
 		tabWidth: stock.tabWidth,
@@ -80,7 +87,9 @@ export function parseMaterialSettings(value: unknown): MaterialSettings {
 	const stock = record(value, 'stock');
 	return {
 		material: presetNumber(stock, 'material'),
-		boardFinish: presetChoice(stock, 'boardFinish', BOARD_FINISHES),
+		// Every sheet was this size when a preset said nothing of it.
+		sheetWidth: stock.sheetWidth === undefined ? SHEET : presetNumber(stock, 'sheetWidth'),
+		sheetHeight: stock.sheetHeight === undefined ? SHEET : presetNumber(stock, 'sheetHeight'),
 		grainDirection: presetChoice(stock, 'grainDirection', GRAIN_DIRECTIONS),
 		minimumWeb: presetNumber(stock, 'minimumWeb'),
 		tabWidth: presetNumber(stock, 'tabWidth'),

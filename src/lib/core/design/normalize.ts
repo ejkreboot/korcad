@@ -69,7 +69,8 @@ function machineProfiles(value: unknown): MachineProfile[] {
 				overcut: number('overcut', base.overcut),
 				cornerStep: number('cornerStep', base.cornerStep),
 				bitWidth: number('bitWidth', base.bitWidth),
-				spindleSpeed: number('spindleSpeed', base.spindleSpeed)
+				spindleSpeed: number('spindleSpeed', base.spindleSpeed),
+				arcMoves: entry.arcMoves === true
 			}
 		];
 	});
@@ -92,16 +93,13 @@ function stock(value: unknown): StockSettings {
 	return {
 		units: enumerated(saved.units, ['in', 'mm'] as const, defaults.units),
 		material: number('material', defaults.material),
-		boardFinish: enumerated(
-			saved.boardFinish,
-			['kraft', 'white', 'printed'] as const,
-			defaults.boardFinish
-		),
 		grainDirection: enumerated(
 			saved.grainDirection,
 			['x', 'y', 'unknown'] as const,
 			defaults.grainDirection
 		),
+		sheetWidth: number('sheetWidth', defaults.sheetWidth),
+		sheetHeight: number('sheetHeight', defaults.sheetHeight),
 		minimumWeb: number('minimumWeb', defaults.minimumWeb),
 		tabWidth: number('tabWidth', defaults.tabWidth),
 		tabCount: number('tabCount', defaults.tabCount),

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { gotoEditor, readPackagingDraft } from './helpers.js';
+import { gotoEditor, readPackagingDraft, togglePanel } from './helpers.js';
 
 /** Drags on the canvas in client coordinates relative to the SVG box. */
 async function dragOnCanvas(
@@ -37,7 +37,7 @@ test('renders the sheet with a grid, deck area, origin and legend', async ({ pag
 	expect(await drawing.locator('.origin').count()).toBe(1);
 	expect(await drawing.locator('.score-down').count()).toBeGreaterThan(0);
 	expect(await drawing.locator('.cut').count()).toBeGreaterThan(0);
-	await expect(page.locator('.status.ok')).toContainText('geometry valid');
+	await expect(page.locator('.status.ok')).toContainText('No problems found');
 });
 
 test('draws grid lines across the whole canvas on a wide window', async ({ page }) => {
@@ -362,60 +362,50 @@ test('adds, renames and removes a sheet', async ({ page }) => {
 test('exposes material properties that reach the G-code header', async ({ page }) => {
 	await gotoEditor(page);
 	// Material is a once-per-job panel, so it starts folded away.
-	await page.getByRole('button', { name: 'Material' }).click();
+	await togglePanel(page, 'Material');
 	await page.getByLabel('Grain direction').selectOption('x');
-	await page.getByLabel('Board appearance').selectOption('white');
+	await page.getByLabel('Outside, face up when cut').selectOption('White');
 	await page.getByLabel('Fold allowance').selectOption('manual');
 	await expect(page.getByLabel(/Deduction per fold/)).toBeVisible();
 	await expect(page.getByLabel('Grain direction')).toHaveValue('x');
 });
 
-test('folds the once-per-job settings away, above the selection panel', async ({ page }) => {
+test('keeps what is designed apart from how it is made, with the selection first', async ({
+	page
+}) => {
 	await gotoEditor(page);
+	const titles = (tab: string) =>
+		page
+			.getByRole('tabpanel', { name: tab })
+			.locator('h2 .collapse-toggle span, h2:not(:has(.collapse-toggle))')
+			.allTextContents();
 
-	const material = page.getByRole('button', { name: 'Material' });
-	const machine = page.getByRole('button', { name: 'Tool', exact: true });
-	const surface = page.getByRole('button', { name: 'Table surface', exact: true });
-	const run = page.getByRole('button', { name: 'Run', exact: true });
-
-	// They sit at the top of the sidebar, ahead of the contextual panel.
-	const order = await page
-		.locator('.sidebar h2')
-		.evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim()));
-	expect(order.slice(0, 7)).toEqual([
-		'Material',
-		'Tool',
-		'Machine',
-		'Table surface',
-		'Run',
-		// The packaging workspace's own panels follow the shell's; this one says there is no box.
-		'Box none',
-		'Stock and top deck'
-	]);
-
-	// Collapsed by default: the headers are there, the fields are not.
-	await expect(material).toHaveAttribute('aria-expanded', 'false');
-	await expect(machine).toHaveAttribute('aria-expanded', 'false');
-	await expect(surface).toHaveAttribute('aria-expanded', 'false');
-	await expect(run).toHaveAttribute('aria-expanded', 'false');
-	await expect(page.getByLabel('Cut following this map')).toHaveCount(0);
-	await expect(page.getByLabel('Board appearance')).toHaveCount(0);
-	await expect(page.getByLabel('Fabrication')).toHaveCount(0);
-	// The panel the operator actually works in stays open.
+	// The deck is worked on all the time, and its surroundings now and then.
+	expect(await titles('Design')).toEqual(['Deck', 'Products', 'Box', 'Material']);
 	await expect(page.getByLabel(/Deck width/)).toBeVisible();
-
+	await expect(page.getByLabel('Board type')).toHaveCount(0);
+	const material = page.getByRole('button', { name: 'Material', exact: true });
 	await material.click();
-	await expect(material).toHaveAttribute('aria-expanded', 'true');
-	await expect(page.getByLabel('Board appearance')).toBeVisible();
-	// Opening one leaves the other alone.
-	await expect(machine).toHaveAttribute('aria-expanded', 'false');
+	await expect(page.getByLabel('Board type')).toBeVisible();
+	await material.click();
+	await expect(page.getByLabel('Board type')).toHaveCount(0);
 
-	await machine.click();
+	await page.getByRole('tab', { name: 'Make', exact: true }).click();
+	await expect(page.getByLabel(/Deck width/)).toBeHidden();
+	expect(await titles('Make')).toEqual(['Tool', 'Machine', 'Table surface', 'Run']);
+	const tool = page.getByRole('button', { name: 'Tool', exact: true });
+	await expect(tool).toHaveAttribute('aria-expanded', 'false');
+	await tool.click();
 	await expect(page.getByLabel('Fabrication')).toBeVisible();
 
-	await material.click();
-	await expect(material).toHaveAttribute('aria-expanded', 'false');
-	await expect(page.getByLabel('Board appearance')).toHaveCount(0);
+	// Picking something on the sheet brings its settings back to the front.
+	await page.getByRole('button', { name: 'Template' }).click();
+	await page.getByRole('menuitem', { name: /Pad/ }).click();
+	await expect(page.getByRole('tab', { name: 'Design', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect(page.getByRole('heading', { name: 'Pad' })).toBeVisible();
 });
 
 test('exports one program for a deck with nothing to crease from the back', async ({ page }) => {
@@ -429,16 +419,17 @@ test('exports one program for a deck with nothing to crease from the back', asyn
 	expect(downloads).toEqual(['deck.nc']);
 });
 
-test('drives the toolbar by icon buttons that keep their accessible names', async ({ page }) => {
+test('names every control, whether it shows words or a glyph', async ({ page }) => {
 	await gotoEditor(page);
 
-	// Every control is an icon, and every icon still has a name and a tooltip.
+	for (const name of ['2D', 'Split', '3D']) {
+		await expect(page.getByRole('button', { name, exact: true })).toHaveAttribute('title', /.+/);
+	}
 	for (const name of [
 		'Select',
 		'Cutout',
 		'Support',
-		'2D',
-		'3D',
+		'Template',
 		'Undo',
 		'Redo',
 		'Snap',
@@ -457,6 +448,7 @@ test('drives the toolbar by icon buttons that keep their accessible names', asyn
 	// File commands are words in a menu, so "new" cannot be mistaken for "add a sheet".
 	await page.getByRole('button', { name: 'File', exact: true }).click();
 	for (const name of [
+		/Pack a product/,
 		/New Folded Packaging project/,
 		/New Flat Parts project/,
 		/Open design file/,

@@ -11,16 +11,18 @@
 	import type { Diagnostic, SettingsPanel } from '$lib/core/design/diagnostics.js';
 	import { display } from '$lib/core/units.js';
 	import type { WorkspaceId } from '$lib/core/design/workspace.js';
-	import { workspaceById } from '$lib/features/workspaces.js';
+	import { DEFAULT_WORKSPACE, workspaceById } from '$lib/features/workspaces.js';
 	import {
 		designFileName,
 		designFileText,
+		isFirstVisit,
 		download,
 		loadDraft,
 		loadMaterialFile,
 		loadProbeSettings,
 		loadSurfaceFile,
 		loadSurfaceMap,
+		markVisited,
 		readDesignFile,
 		saveDraft,
 		saveMaterialFile,
@@ -37,7 +39,9 @@
 	import Inspector from '$lib/components/editor/Inspector.svelte';
 	import SheetTabs from '$lib/components/editor/SheetTabs.svelte';
 	import SimulationDialog from '$lib/components/editor/SimulationDialog.svelte';
-	import Toolbar from '$lib/components/editor/Toolbar.svelte';
+	import StartDialog from '$lib/components/editor/StartDialog.svelte';
+	import ToolRail from '$lib/components/editor/ToolRail.svelte';
+	import TopBar from '$lib/components/editor/TopBar.svelte';
 
 	const editor = createEditorState();
 	const link = createMachineLink(() => editor.design.stock.units);
@@ -52,6 +56,13 @@
 		editor.workspace.imports.find((entry) => entry.id === pendingImport) ?? null
 	);
 	let simulating = $state(false);
+	/** The workspace whose starter is open, and whether it opened by itself on a first visit. */
+	let starting = $state<WorkspaceId | null>(null);
+	let welcome = $state(false);
+	/** Whether the flat sheet is on screen, alone or beside the assembly. */
+	const flat = $derived(
+		tools.viewMode !== 'assembly' || !workspaceUi(editor.workspace.id).assembly
+	);
 	let notice = $state('Local-first. Nothing leaves this browser.');
 	let error = $state('');
 
@@ -77,7 +88,11 @@
 		if (draft) {
 			editor.setDesign(draft);
 			notice = 'Local draft restored.';
+		} else if (isFirstVisit()) {
+			welcome = true;
+			starting = DEFAULT_WORKSPACE;
 		}
+		markVisited();
 	});
 
 	$effect(() => {
@@ -139,13 +154,14 @@
 			panelRequest = { panel: target.panel, count: (panelRequest?.count ?? 0) + 1 };
 			return;
 		}
-		tools.setViewMode('flat');
+		if (!flat) tools.setViewMode('flat');
 		tools.select();
 		const part = target.parts[0] ?? null;
 		editor.select(part);
 		const bounds =
 			part && editor.workspace.selectionBounds(editor.design, part, editor.design.activeSheetId);
-		if (bounds && !boundsVisible(tools.view, tools.viewportBox, bounds)) tools.frame(bounds);
+		if (bounds && !boundsVisible(tools.view, tools.viewportBox, bounds, editor.design.stock))
+			tools.frame(bounds);
 	}
 
 	/**
@@ -154,7 +170,7 @@
 	 */
 	function handleShortcut(event: KeyboardEvent): void {
 		const shortcut = shortcutFor(event);
-		if (!shortcut || simulating || editsText(event.target)) return;
+		if (!shortcut || simulating || starting || editsText(event.target)) return;
 		event.preventDefault();
 		if (tools.outline.length) {
 			if (shortcut === 'undo') tools.setOutline(tools.outline.slice(0, -1));
@@ -173,7 +189,11 @@
 		const annotations = tools.dimensionsShown
 			? editor.workspace.annotations?.(editor.design, editor.design.activeSheetId)
 			: undefined;
-		download(`${baseName}.svg`, designSvg(editor.geometry, labels, annotations), 'image/svg+xml');
+		download(
+			`${baseName}.svg`,
+			designSvg(editor.geometry, labels, annotations, editor.design.stock),
+			'image/svg+xml'
+		);
 		notice = 'Design SVG exported.';
 	}
 
@@ -294,121 +314,130 @@
 </svelte:head>
 
 <main class="app-shell">
-	<Inspector {editor} {link} {panelRequest} />
+	<TopBar
+		{editor}
+		{tools}
+		onStart={(workspace) => (starting = workspace)}
+		onNewProject={newProject}
+		onImport={() => importInput?.click()}
+		onSaveDesign={saveDesign}
+		onExportSvg={exportSvg}
+		onExportGcode={exportGcode}
+		onSimulate={openSimulation}
+	/>
+	<ToolRail {editor} {tools} onWorkspaceImport={chooseWorkspaceImport} />
 
-	<section class="workspace">
-		<header class="workspace-bar">
-			<Toolbar
-				{editor}
-				{tools}
-				onNewProject={newProject}
-				onImport={() => importInput?.click()}
-				onWorkspaceImport={chooseWorkspaceImport}
-				onSaveDesign={saveDesign}
-				onExportSvg={exportSvg}
-				onExportGcode={exportGcode}
-				onSimulate={openSimulation}
-			/>
-		</header>
-
+	<section class="stage" aria-label="Drawing">
 		<SheetTabs {editor} />
-
-		{#if tools.viewMode === 'assembly' && ui.assembly}
-			<AssemblyViewer {editor} {tools} />
-		{:else}
-			<Canvas {editor} {tools} />
-		{/if}
-
-		<footer class="workspace-foot">
-			{#if !draftSaved}
-				<p class="draft-warning" role="alert">
-					<span>
-						This browser can't keep a draft of your work: its storage is full or blocked. Save a
-						design file before closing the page.
-					</span>
-					<button class="button" onclick={saveDesign}>Save design file</button>
-				</p>
+		<div class="views">
+			{#if flat}
+				<Canvas {editor} {tools} />
 			{/if}
-			<div class="legend">
-				<span><i class="swatch cut"></i>Through cut</span>
-				{#if editor.workspace.capabilities.folding}
-					<span><i class="swatch score-down"></i>Down fold</span>
-					<span><i class="swatch score-up"></i>Up fold</span>
-				{/if}
-				<span><i class="swatch tab"></i>Holding tab</span>
-			</div>
-			<div class="foot-right">
-				{#if tools.viewMode === 'flat' && editor.workspace.annotations}
-					<button
-						class="button"
-						class:active={tools.dimensionsShown}
-						aria-pressed={tools.dimensionsShown}
-						title="Show measurements on the plan and in exported SVG"
-						onclick={() => tools.setDimensionsShown(!tools.dimensionsShown)}>Dimensions</button
-					>
-				{/if}
-				{#if tools.viewMode === 'flat'}
-					<div class="zoom" role="group" aria-label="Zoom">
-						<button
-							class="button icon"
-							aria-label="Zoom out"
-							title="Zoom out"
-							onclick={() => tools.zoomBy(1 / 1.35)}
-						>
-							<Icon name="remove" size={18} />
-						</button>
-						<span class="zoom-readout">{Math.round(tools.scale * 100)}%</span>
-						<button
-							class="button icon"
-							aria-label="Zoom in"
-							title="Zoom in"
-							onclick={() => tools.zoomBy(1.35)}
-						>
-							<Icon name="add" size={18} />
-						</button>
-						<button
-							class="button icon"
-							aria-label="Fit sheet; hold shift to frame the selection"
-							title="Fit sheet (shift: frame selection)"
-							onclick={zoomFit}
-						>
-							<Icon name="fit_screen" size={18} />
-						</button>
-					</div>
-				{/if}
-				<p class="readout">
-					{#if tools.viewMode === 'assembly'}
-						Drag to orbit &middot; scroll to zoom
-					{:else if tools.cursor}
-						X {display(tools.cursor.x, editor.design.stock.units).toFixed(
-							editor.design.stock.units === 'in' ? 3 : 1
-						)} &middot; Y {display(tools.cursor.y, editor.design.stock.units).toFixed(
-							editor.design.stock.units === 'in' ? 3 : 1
-						)}
-						{editor.design.stock.units}
-					{:else}
-						X &mdash; &middot; Y &mdash;
-					{/if}
-				</p>
-				{#if error}
-					<p class="status error">{error}</p>
-				{/if}
-				{#if editor.diagnostics.length}
-					<ProblemList diagnostics={editor.diagnostics} onReveal={reveal} />
-				{:else if !error && importSummary?.design === editor.design}
-					<p class="status ok">{importSummary.text}</p>
-				{:else if !error}
-					<p class="status ok">geometry valid</p>
-				{/if}
-			</div>
-		</footer>
-
-		<p class="disclaimer">
-			The preview shows design geometry; exported G-code additionally compensates for the tool.
-			Dimensions are not substitutes for a material calibration cut.
-		</p>
+			{#if tools.viewMode !== 'flat' && ui.assembly}
+				<AssemblyViewer {editor} {tools} />
+			{/if}
+		</div>
 	</section>
 
+	<footer class="workspace-foot">
+		{#if !draftSaved}
+			<p class="draft-warning" role="alert">
+				<span>
+					This browser can't keep a draft of your work: its storage is full or blocked. Save a
+					design file before closing the page.
+				</span>
+				<button class="button" onclick={saveDesign}>Save design file</button>
+			</p>
+		{/if}
+		<div
+			class="legend"
+			title="The plan shows the design. Exported G-code also allows for the tool; make a test cut before trusting a new material."
+		>
+			<span><i class="swatch cut"></i>Through cut</span>
+			{#if editor.workspace.capabilities.folding}
+				<span><i class="swatch score-down"></i>Down fold</span>
+				<span><i class="swatch score-up"></i>Up fold</span>
+			{/if}
+			<span><i class="swatch tab"></i>Holding tab</span>
+		</div>
+		<div class="foot-right">
+			{#if flat && editor.workspace.annotations}
+				<button
+					class="button"
+					class:active={tools.dimensionsShown}
+					aria-pressed={tools.dimensionsShown}
+					title="Show measurements on the plan and in exported SVG"
+					onclick={() => tools.setDimensionsShown(!tools.dimensionsShown)}>Dimensions</button
+				>
+			{/if}
+			{#if flat}
+				<div class="zoom" role="group" aria-label="Zoom">
+					<button
+						class="button icon"
+						aria-label="Zoom out"
+						title="Zoom out"
+						onclick={() => tools.zoomBy(1 / 1.35)}
+					>
+						<Icon name="remove" size={18} />
+					</button>
+					<span class="zoom-readout">{Math.round(tools.zoom * 100)}%</span>
+					<button
+						class="button icon"
+						aria-label="Zoom in"
+						title="Zoom in"
+						onclick={() => tools.zoomBy(1.35)}
+					>
+						<Icon name="add" size={18} />
+					</button>
+					<button
+						class="button icon"
+						aria-label="Fit sheet; hold shift to frame the selection"
+						title="Fit sheet (shift: frame selection)"
+						onclick={zoomFit}
+					>
+						<Icon name="fit_screen" size={18} />
+					</button>
+				</div>
+			{/if}
+			<p class="readout">
+				{#if tools.viewMode === 'assembly'}
+					Drag to orbit, scroll to zoom
+				{:else if tools.cursor}
+					X {display(tools.cursor.x, editor.design.stock.units).toFixed(
+						editor.design.stock.units === 'in' ? 3 : 1
+					)} &middot; Y {display(tools.cursor.y, editor.design.stock.units).toFixed(
+						editor.design.stock.units === 'in' ? 3 : 1
+					)}
+					{editor.design.stock.units}
+				{:else}
+					X &mdash; &middot; Y &mdash;
+				{/if}
+			</p>
+			{#if error}
+				<p class="status error">{error}</p>
+			{/if}
+			{#if editor.diagnostics.length}
+				<ProblemList diagnostics={editor.diagnostics} onReveal={reveal} />
+			{:else if !error && importSummary?.design === editor.design}
+				<p class="status ok">{importSummary.text}</p>
+			{:else if !error}
+				<p class="status ok">No problems found</p>
+			{/if}
+		</div>
+	</footer>
+
+	<Inspector {editor} {link} {panelRequest} />
+
+	<StartDialog
+		{editor}
+		workspace={starting}
+		{welcome}
+		onClose={() => {
+			starting = null;
+			welcome = false;
+		}}
+		onOpenFile={() => importInput?.click()}
+	/>
 	<SimulationDialog {editor} open={simulating} onClose={() => (simulating = false)} />
 
 	<input

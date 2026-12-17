@@ -7,6 +7,8 @@ import { pocketPaths } from '$lib/features/packaging/geometry.js';
 import { packagingData } from '$lib/features/packaging/view.js';
 import { exteriorPaths } from '$lib/features/packaging/perimeter.js';
 import { riserPaths } from '$lib/features/packaging/supports.js';
+import { addPart } from '$lib/features/packaging/parts.js';
+import { readTemplate, TEMPLATES } from '$lib/features/packaging/templates.js';
 import {
 	everyPackagingVariant,
 	FIXTURE_DESIGNS,
@@ -45,6 +47,8 @@ const VOCABULARY: Readonly<Record<string, readonly [MachiningStage, OffsetSide]>
 	'score:riser-lock-tab-fold': ['score', 'on'],
 	'score:tray-wall-fold': ['score', 'on'],
 	'score:tray-flange-fold': ['score', 'on'],
+	// A template's folds are named after its flaps.
+	'score:template-fold-*': ['score', 'on'],
 
 	// Interior features, cut while the blank is still held by the sheet.
 	'cut:central-cutout': ['interior', 'inside'],
@@ -54,6 +58,7 @@ const VOCABULARY: Readonly<Record<string, readonly [MachiningStage, OffsetSide]>
 	'cut:joist-lock-slot': ['interior', 'inside'],
 	// A riser's lock slot is cut before the riser is released around it.
 	'cut:riser-lock-slot': ['interior', 'inside'],
+	'cut:template-slot': ['interior', 'inside'],
 
 	// Everything that frees a support's net from the blank.
 	'cut:riser-wall-edge': ['part-release', 'inside'],
@@ -67,6 +72,7 @@ const VOCABULARY: Readonly<Record<string, readonly [MachiningStage, OffsetSide]>
 	'cut:tray-finger-pull-*': ['part-release', 'inside'],
 	// The deck opening a tray drops through is owned by the tray.
 	'cut:tray-opening': ['part-release', 'inside'],
+	'cut:template-outline': ['part-release', 'inside'],
 
 	// The outline that frees the blank, last of all: a folded perimeter's notched
 	// corners are stretches of it.
@@ -92,6 +98,21 @@ const entryFor = (path: DesignPath): string | undefined => {
 describe('the packaging path vocabulary is closed', () => {
 	const emitted = new Map<string, DesignPath>();
 	for (const design of everyPackagingVariant()) {
+		for (const sheet of design.sheets) {
+			for (const path of allGeometry({ ...design, activeSheetId: sheet.id }).paths) {
+				emitted.set(`${path.type}:${path.role ?? '-'}`, path);
+			}
+		}
+	}
+
+	// Every built-in template, and one with a slot, which none of them has.
+	const slotted = readTemplate({
+		...TEMPLATES.find((template) => template.id === 'pad'),
+		id: 'slotted',
+		panel: { id: 'pad', width: 'L', height: 'W', slots: [{ x: 5, y: 5, width: 20, height: 4 }] }
+	});
+	for (const template of [...TEMPLATES, slotted]) {
+		const { design } = addPart(supportDesign(), template, () => 'made');
 		for (const sheet of design.sheets) {
 			for (const path of allGeometry({ ...design, activeSheetId: sheet.id }).paths) {
 				emitted.set(`${path.type}:${path.role ?? '-'}`, path);

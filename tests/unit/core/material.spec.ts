@@ -14,7 +14,8 @@ import {
 const preset = (): MaterialPreset => ({
 	stock: {
 		material: 6.35,
-		boardFinish: 'white',
+		sheetWidth: 800,
+		sheetHeight: 400,
 		grainDirection: 'x',
 		minimumWeb: 4,
 		tabWidth: 5,

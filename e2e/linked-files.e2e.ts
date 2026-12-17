@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { gotoEditor } from './helpers.js';
+import { gotoEditor, togglePanel } from './helpers.js';
 
 /**
  * Material presets and table surfaces saved to files and opened again. The
@@ -38,7 +38,7 @@ test('saves the material to a preset, says when it has changed, and opens it aga
 	page
 }) => {
 	await gotoEditor(page);
-	await page.getByRole('button', { name: 'Material', exact: true }).click();
+	await togglePanel(page, 'Material');
 	const group = 'Material preset file';
 	await expect(page.getByText('No preset file.')).toBeVisible();
 
@@ -64,10 +64,12 @@ test('saves the material to a preset, says when it has changed, and opens it aga
 
 	// The link survives a reload, and still knows what the file held.
 	await page.reload();
-	await page.getByRole('button', { name: 'Material', exact: true }).click();
+	await togglePanel(page, 'Material');
 	await expect(page.locator('.file-link').first()).toContainText('Unsaved changes');
 	// The panel's header says so too, so it is seen while the panel is folded.
-	await expect(page.locator('.panel-status').first()).toHaveText('birch quarter');
+	await expect(
+		page.locator('.panel', { hasText: 'Material' }).locator('.panel-status').last()
+	).toHaveText('birch quarter');
 	await expect(page.locator('.panel-badge').first()).toHaveText('unsaved');
 
 	await openFile(page, group, 'birch quarter.korcad-material.json', saved.text);
@@ -87,7 +89,7 @@ test('saves the table surface to a file and opens it again, leaving following as
 	page
 }) => {
 	await gotoEditor(page);
-	await page.getByRole('button', { name: 'Table surface', exact: true }).click();
+	await togglePanel(page, 'Table surface');
 	const group = 'Table surface file';
 	await page.getByLabel('Columns').selectOption('2');
 	await page.getByLabel('Rows').selectOption('2');

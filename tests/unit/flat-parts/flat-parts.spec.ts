@@ -479,16 +479,18 @@ describe('flat parts actions', () => {
 	});
 });
 
+const stock = { sheetWidth: SHEET, sheetHeight: SHEET };
+
 describe('flat parts manipulation', () => {
 	const box = { x: 100, y: 100, w: 50, h: 40 };
 
 	it('moves a box by the pointer’s travel, kept on the sheet', () => {
-		expect(moveEntityBox(box, { x: 0, y: 0 }, { x: 10, y: -5 }, false)).toEqual({
+		expect(moveEntityBox(box, { x: 0, y: 0 }, { x: 10, y: -5 }, false, stock)).toEqual({
 			...box,
 			x: 110,
 			y: 95
 		});
-		expect(moveEntityBox(box, { x: 0, y: 0 }, { x: -500, y: 5000 }, false)).toEqual({
+		expect(moveEntityBox(box, { x: 0, y: 0 }, { x: -500, y: 5000 }, false, stock)).toEqual({
 			...box,
 			x: 0,
 			y: round(SHEET - 40)
@@ -496,19 +498,19 @@ describe('flat parts manipulation', () => {
 	});
 
 	it('resizes from a corner, holding the opposite one, never below the minimum', () => {
-		expect(resizeEntityBox(box, 'ne', { x: 170, y: 160 }, false)).toEqual({
+		expect(resizeEntityBox(box, 'ne', { x: 170, y: 160 }, false, stock)).toEqual({
 			x: 100,
 			y: 100,
 			w: 70,
 			h: 60
 		});
-		expect(resizeEntityBox(box, 'sw', { x: 90, y: 90 }, false)).toEqual({
+		expect(resizeEntityBox(box, 'sw', { x: 90, y: 90 }, false, stock)).toEqual({
 			x: 90,
 			y: 90,
 			w: 60,
 			h: 50
 		});
-		expect(resizeEntityBox(box, 'sw', { x: 400, y: 400 }, false)).toMatchObject({
+		expect(resizeEntityBox(box, 'sw', { x: 400, y: 400 }, false, stock)).toMatchObject({
 			w: MIN_FLAT_PARTS_DRAG,
 			h: MIN_FLAT_PARTS_DRAG
 		});

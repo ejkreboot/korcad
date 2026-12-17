@@ -1,4 +1,5 @@
 import type { SideFlags } from '$lib/core/design/types.js';
+import { DEFAULT_BOARD } from './boards.js';
 import type { PackagingData, Pocket, Support } from './types.js';
 
 const noSides = (): SideFlags => ({ top: false, right: false, bottom: false, left: false });
@@ -42,7 +43,11 @@ export function createDefaultPackaging(deckSheetId: string = DEFAULT_DECK_SHEET_
 		pockets: [],
 		pocketGroups: [],
 		supports: [],
-		enclosure: null
+		enclosure: null,
+		board: DEFAULT_BOARD,
+		products: [],
+		parts: [],
+		templates: []
 	};
 }
 
@@ -71,6 +76,7 @@ export function createPocket(values: Partial<Pocket> & Pick<Pocket, 'id' | 'name
 		cornerRadius: 6.35,
 		profile: null,
 		groupId: null,
+		productId: null,
 		x: 0,
 		y: 0,
 		w: 0,

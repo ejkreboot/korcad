@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DRAFT_KEY, gotoEditor, readDraft } from './helpers.js';
+import { DRAFT_KEY, gotoEditor, readDraft, togglePanel } from './helpers.js';
 
 /**
  * Finding and fixing what stops a design being cut, taking steps back from the
@@ -31,9 +31,9 @@ test('lists every problem, marks the parts, and selects the one picked', async (
 	await expect(page.locator('.fault-box')).toHaveCount(2);
 
 	// A second, unrelated problem that lives in a settings panel.
-	await page.getByRole('button', { name: 'Tool', exact: true }).click();
+	await togglePanel(page, 'Tool');
 	await page.getByLabel(/Safe Z/).fill('0');
-	await page.getByRole('button', { name: 'Tool', exact: true }).click();
+	await togglePanel(page, 'Tool');
 
 	await page.locator('.status.error').click();
 	await expect(problems(page).getByRole('button')).toHaveCount(2);
@@ -46,7 +46,7 @@ test('lists every problem, marks the parts, and selects the one picked', async (
 	await expect(page.getByLabel(/Safe Z/)).toBeVisible();
 
 	// Asking again opens a panel folded since.
-	await page.getByRole('button', { name: 'Tool', exact: true }).click();
+	await togglePanel(page, 'Tool');
 	await problems(page)
 		.getByRole('button', { name: /safe Z must be positive/ })
 		.click();

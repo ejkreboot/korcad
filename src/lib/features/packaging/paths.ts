@@ -1,6 +1,7 @@
+import type { NetPanel } from '$lib/core/fold/net.js';
 import type { CamIntent, DesignPath, HoldingTab, PathType } from '$lib/core/design/types.js';
 import type { Point } from '$lib/core/geometry/primitives.js';
-import type { Pocket, Support } from './types.js';
+import type { Pocket, Support, TemplatePart } from './types.js';
 
 /**
  * Packaging's path constructors and the manufacturing intent they state.
@@ -36,6 +37,19 @@ export type PackagingGeometry = {
 	readonly tabs: readonly HoldingTab[];
 };
 
+/**
+ * A part as it is drawn: the paths that cut and crease it, and the panels they
+ * leave, hinged as they are scored. Both come from one builder, so that what
+ * is cut is what is folded.
+ */
+export type PartNet = {
+	readonly paths: readonly DesignPath[];
+	readonly panels: readonly NetPanel[];
+};
+
+/** A right angle, which is how far nearly every fold turns. */
+export const SQUARE = Math.PI / 2;
+
 export const line = (a: Point, b: Point, type: PathType, meta: PathMeta): DesignPath => ({
 	points: [a, b],
 	type,
@@ -61,6 +75,12 @@ export const supportOwner = (support: Support): PathOwner => ({
 	name: support.name
 });
 
+export const partOwner = (part: TemplatePart): PathOwner => ({
+	kind: 'part',
+	id: part.id,
+	name: part.name
+});
+
 /**
  * The group a path belongs to within one sheet: its pocket, its support, or the
  * sheet itself. It prefixes both chain keys and persisted fold keys, so the
@@ -70,9 +90,9 @@ export function pathGroup(owner: PathOwner | undefined, sheetId: string): string
 	return owner ? ownerGroup(owner) : `sheet:${sheetId}`;
 }
 
-/** The group of a path drawn by a pocket or a support; see `pathGroup`. */
+/** The group of a path drawn by a pocket, a support, or a template part; see `pathGroup`. */
 export function ownerGroup(owner: PathOwner): string {
-	return owner.kind === 'pocket' ? `pocket:${owner.id}` : `riser:${owner.id}`;
+	return owner.kind === 'support' ? `riser:${owner.id}` : `${owner.kind}:${owner.id}`;
 }
 
 /** A fold, scored on the line and creased with the other folds of its role and group. */
