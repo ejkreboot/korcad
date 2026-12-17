@@ -17,6 +17,7 @@ import { importSvgOpenings } from '$lib/features/packaging/import.js';
 import { packagingView } from '$lib/features/packaging/view.js';
 import { PACKAGING_WORKSPACE, validateDocument } from '$lib/features/workspaces.js';
 import { flatPartsDesign, foldedDesign } from '../../support/designs.js';
+import { messages } from '../../support/diagnostics.js';
 
 const svg = (body: string) =>
 	`<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="300mm" viewBox="0 0 300 300">${body}</svg>`;
@@ -201,13 +202,15 @@ describe('importing an SVG as deck openings', () => {
 			'<polygon points="0,100 40,0 50,100"/><polygon points="45,0 100,0 55,100"/>'
 		);
 		const pair = importSvgOpenings(createDefaultDesign(), 'deck', kerned, 'av.svg').design;
-		expect(validateDocument(pair).filter((message) => message.includes('overlaps'))).toEqual([]);
+		expect(
+			messages(validateDocument(pair)).filter((message) => message.includes('overlaps'))
+		).toEqual([]);
 
 		const crossing = svg(
 			'<rect width="60" height="60"/><rect x="40" y="40" width="60" height="60"/>'
 		);
 		const crossed = importSvgOpenings(createDefaultDesign(), 'deck', crossing, 'x.svg').design;
-		expect(validateDocument(crossed)).toContain('x 1 overlaps x 2');
+		expect(messages(validateDocument(crossed))).toContain('x 1 overlaps x 2');
 	});
 
 	it('reads groups back, dropping one with no openings and a dangling reference', () => {

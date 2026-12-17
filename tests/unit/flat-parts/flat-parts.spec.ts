@@ -39,6 +39,7 @@ import { validateFlatParts } from '$lib/features/flat-parts/validation.js';
 import { flatPartsSheetView } from '$lib/features/flat-parts/view.js';
 import { FLAT_PARTS_WORKSPACE, validateDocument } from '$lib/features/workspaces.js';
 import { flatPartsDesign, supportDesign, withMachine } from '../../support/designs.js';
+import { messages } from '../../support/diagnostics.js';
 
 const fixture = (name: string) => fileURLToPath(new URL(`../../fixtures/${name}`, import.meta.url));
 
@@ -209,29 +210,29 @@ describe('flat parts validation', () => {
 	});
 
 	it('rejects a part off the sheet, counting a router bit outside the line', () => {
-		expect(validateFlatParts(withEntity(flatPartsDesign(), 'nut', { x: SHEET - 90 }))).toContain(
-			'Nut plate: does not fit the sheet'
-		);
+		expect(
+			messages(validateFlatParts(withEntity(flatPartsDesign(), 'nut', { x: SHEET - 90 })))
+		).toContain('Nut plate: does not fit the sheet');
 		const flush = withEntity(flatPartsDesign('router'), 'nut', { x: SHEET - 100 });
-		expect(validateFlatParts(flush)).toContain('Nut plate: does not fit the sheet');
+		expect(messages(validateFlatParts(flush))).toContain('Nut plate: does not fit the sheet');
 		expect(
 			validateFlatParts(withEntity(flatPartsDesign('knife'), 'nut', { x: SHEET - 100 }))
 		).toEqual([]);
 	});
 
 	it('rejects a hole outside any part, or too close to its edge', () => {
-		expect(validateFlatParts(withEntity(flatPartsDesign(), 'bore', { x: 500, y: 500 }))).toContain(
-			'Bore: is not inside a part'
-		);
+		expect(
+			messages(validateFlatParts(withEntity(flatPartsDesign(), 'bore', { x: 500, y: 500 })))
+		).toContain('Bore: is not inside a part');
 		const thin = withEntity(flatPartsDesign(), 'bore', { x: 53, y: 90 });
-		expect(validateFlatParts(thin)).toContain(
+		expect(messages(validateFlatParts(thin))).toContain(
 			'Bore: leaves less than the minimum web to the edge of Bracket'
 		);
 	});
 
 	it('rejects holes that crowd or overlap each other', () => {
 		const touching = withEntity(flatPartsDesign(), 'adjust', { x: 118, y: 100 });
-		expect(validateFlatParts(touching)).toContain(
+		expect(messages(validateFlatParts(touching))).toContain(
 			'Bore and Adjust slot: leave less than the minimum web between them'
 		);
 	});
@@ -241,7 +242,7 @@ describe('flat parts validation', () => {
 		const gap = design.stock.minimumWeb + 1;
 		const near = withEntity(design, 'nut', { x: 250 + gap });
 		expect(validateFlatParts(withMachine(near, { fabricationMode: 'knife' }))).toEqual([]);
-		expect(validateFlatParts(near)).toContain(
+		expect(messages(validateFlatParts(near))).toContain(
 			`Bracket and Nut plate: leave less than the ${design.stock.minimumWeb} mm minimum web between them`
 		);
 	});
@@ -252,37 +253,37 @@ describe('flat parts validation', () => {
 			...design,
 			stock: { ...design.stock, ...values }
 		});
-		expect(validateFlatParts(stock({ tabHeight: design.stock.material }))).toContain(
+		expect(messages(validateFlatParts(stock({ tabHeight: design.stock.material })))).toContain(
 			'Bracket: holding tabs must be thinner than the board'
 		);
-		expect(validateFlatParts(stock({ tabHeight: 0 }))).toContain(
+		expect(messages(validateFlatParts(stock({ tabHeight: 0 })))).toContain(
 			'Bracket: holding tabs must be thinner than the board'
 		);
 		// Only a cut stopping short of the underside could; validation refuses that tool anyway.
-		expect(validateFlatParts(withMachine(stock({ tabHeight: 1 }), { cutPast: -1.5 }))).toContain(
-			'Bracket: the cut depth stops above the holding tabs'
-		);
-		expect(validateFlatParts(stock({ tabWidth: 0 }))).toContain(
+		expect(
+			messages(validateFlatParts(withMachine(stock({ tabHeight: 1 }), { cutPast: -1.5 })))
+		).toContain('Bracket: the cut depth stops above the holding tabs');
+		expect(messages(validateFlatParts(stock({ tabWidth: 0 })))).toContain(
 			'Bracket: holding tabs need a tab width'
 		);
 		// 80 tabs of 5 mm fit around the bracket's ~623 mm outline on a knife, but not
 		// once each bridge also spans a 6.35 mm bit.
 		const crowded = withEntity(design, 'bracket', { tabCount: 80 });
 		expect(validateFlatParts(withMachine(crowded, { fabricationMode: 'knife' }))).toEqual([]);
-		expect(validateFlatParts(crowded)).toContain(
+		expect(messages(validateFlatParts(crowded))).toContain(
 			'Bracket: holding tabs leave no room to cut between them'
 		);
 	});
 
 	it('rejects an entity too small to cut', () => {
-		expect(validateFlatParts(withEntity(flatPartsDesign(), 'bore', { w: 0.5 }))).toContain(
-			'Bore: is too small to cut'
-		);
+		expect(
+			messages(validateFlatParts(withEntity(flatPartsDesign(), 'bore', { w: 0.5 })))
+		).toContain('Bore: is too small to cut');
 	});
 
 	it('is part of the document check that gates export', () => {
 		const broken = withEntity(flatPartsDesign(), 'bore', { x: 500, y: 500 });
-		expect(validateDocument(broken)).toContain('Bore: is not inside a part');
+		expect(messages(validateDocument(broken))).toContain('Bore: is not inside a part');
 	});
 });
 

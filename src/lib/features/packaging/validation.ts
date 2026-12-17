@@ -1,5 +1,13 @@
 import { SHEET } from '$lib/core/constants.js';
+import {
+	distinctDiagnostics,
+	inPanel,
+	onSheet,
+	type Diagnostic,
+	type DiagnosticTarget
+} from '$lib/core/design/diagnostics.js';
 import type { DesignState, Side, SideFlags } from '$lib/core/design/types.js';
+import type { Selection } from '$lib/core/design/workspace.js';
 import { perimeterBounds } from './perimeter.js';
 import { riserFlatBounds, trayHasPull, trayMetrics, trayPullWidthAtMouth } from './supports.js';
 import { supportHasAncestor, supportPlacementLimits } from './mounting.js';
@@ -7,9 +15,9 @@ import { deckUndersideZ, resolveSupportHeight, sitsInsideBox, supportTopZ } from
 import { machineProfileFor } from '$lib/core/design/machine.js';
 import { packagingView } from './view.js';
 import { cutoutPoints } from './geometry.js';
-import type { Pocket } from './types.js';
+import type { Pocket, Support } from './types.js';
 import type { Point } from '$lib/core/geometry/primitives.js';
-import { onRegion, regionOf, sameRegion } from './regions.js';
+import { onRegion, pocketSheetId, regionOf, sameRegion } from './regions.js';
 import { outlineDistance, outlineInside } from '$lib/core/geometry/contour.js';
 
 const NO_SIDES: SideFlags = { top: false, right: false, bottom: false, left: false };
@@ -24,12 +32,17 @@ const DECK_INTERFERENCE_TOLERANCE = 0.5;
 
 /**
  * Validates a design for manufacturability. Returns human-readable messages,
- * deduplicated and in a stable order. An empty result is the precondition for
- * any export: nothing is silently clamped or dropped.
+ * each with the sheet and parts it is about, deduplicated and in a stable
+ * order. An empty result is the precondition for any export: nothing is
+ * silently clamped or dropped.
  */
-export function validate(document: DesignState): string[] {
+export function validate(document: DesignState): Diagnostic[] {
 	const design = packagingView(document);
-	const errors: string[] = [];
+	const found: Diagnostic[] = [];
+	const failing = (target: DiagnosticTarget) => (message: string) =>
+		void found.push({ message, target });
+	const failDeck = failing(onSheet(design.deckSheetId));
+	const failTool = failing(inPanel('tool', design.deckSheetId));
 	const router = design.fabricationMode === 'router';
 	const bounds = perimeterBounds(design);
 
@@ -48,7 +61,7 @@ export function validate(document: DesignState): string[] {
 		sheetsWithParts.map((sheet) => machineProfileFor(document, sheet.id).fabricationMode)
 	);
 	if (modes.size > 1) {
-		errors.push('Sheets of one insert must all be cut with the same fabrication mode');
+		failTool('Sheets of one insert must all be cut with the same fabrication mode');
 	}
 	const deck = {
 		left: design.deckX,
@@ -57,32 +70,32 @@ export function validate(document: DesignState): string[] {
 		top: design.deckY + design.deckH
 	};
 
-	if (design.deckW <= 0 || design.deckH <= 0) errors.push('Top-deck dimensions must be positive');
+	if (design.deckW <= 0 || design.deckH <= 0) failDeck('Top-deck dimensions must be positive');
 	if (bounds.left < 0 || bounds.bottom < 0 || bounds.right > SHEET || bounds.top > SHEET) {
-		errors.push('The unfolded perimeter does not fit the 24-inch stock');
+		failDeck('The unfolded perimeter does not fit the 24-inch stock');
 	}
 	if (!router && design.perimeterType === 'folded') {
 		if (design.perimeterWall <= 0 || design.perimeterFlange <= 0) {
-			errors.push('Perimeter wall and flange dimensions must be positive');
+			failDeck('Perimeter wall and flange dimensions must be positive');
 		}
-		if (design.perimeterRelief <= 0) errors.push('Perimeter corner relief must be positive');
+		if (design.perimeterRelief <= 0) failDeck('Perimeter corner relief must be positive');
 		if (
 			design.deckW <= design.perimeterRelief + design.perimeterFlange * 2 ||
 			design.deckH <= design.perimeterRelief + design.perimeterFlange * 2
 		) {
-			errors.push('Top deck is too small for 45-degree perimeter flanges');
+			failDeck('Top deck is too small for 45-degree perimeter flanges');
 		}
 	}
 	if (!router && design.perimeterType === 'joist') {
 		if (!Number.isInteger(design.joistFolds) || design.joistFolds < 1 || design.joistFolds > 5) {
-			errors.push('Joist profile must contain one to five folds');
+			failDeck('Joist profile must contain one to five folds');
 		}
 		if (design.joistHeight <= 0 || design.joistDepth <= 0) {
-			errors.push('Joist height and depth must be positive');
+			failDeck('Joist height and depth must be positive');
 		}
 		const acrossJoists = design.joistAxis === 'horizontal' ? design.deckH : design.deckW;
 		if (design.joistFolds >= 3 && acrossJoists <= design.joistDepth * 2) {
-			errors.push('Opposing joists overlap beneath the deck');
+			failDeck('Opposing joists overlap beneath the deck');
 		}
 		if (design.joistFolds === 5) {
 			const joistLength = design.joistAxis === 'horizontal' ? design.deckW : design.deckH;
@@ -90,25 +103,25 @@ export function validate(document: DesignState): string[] {
 				design.joistLockWidth <= 0 ||
 				design.joistLockWidth + design.minimumWeb * 2 >= joistLength
 			) {
-				errors.push('Joist locking tab leaves too little end material');
+				failDeck('Joist locking tab leaves too little end material');
 			}
 			if (
 				design.joistSlotClearance < 0 ||
 				design.material + design.joistSlotClearance * 1.5 >= design.joistDepth
 			) {
-				errors.push('Joist locking slot does not fit the bottom panel');
+				failDeck('Joist locking slot does not fit the bottom panel');
 			}
 		}
 	}
 	if (!router && design.scoreDepth >= design.cutDepth) {
-		errors.push('Score depth must be less than cut depth');
+		failTool('Score depth must be less than cut depth');
 	}
 	if (
 		!router &&
 		design.tabWidth * (design.tabCount || 0) >=
 			Math.min(bounds.right - bounds.left, bounds.top - bounds.bottom)
 	) {
-		errors.push('Exterior tabs consume an entire side');
+		failing(inPanel('material'))('Exterior tabs consume an entire side');
 	}
 	if (router) {
 		const radius = design.bitWidth / 2;
@@ -118,14 +131,15 @@ export function validate(document: DesignState): string[] {
 			design.deckX + design.deckW + radius > SHEET ||
 			design.deckY + design.deckH + radius > SHEET
 		) {
-			errors.push('The compensated deck perimeter exceeds the stock');
+			failDeck('The compensated deck perimeter exceeds the stock');
 		}
 	}
 
 	for (const p of design.pockets) {
+		const fail = failing(onSheet(pocketSheetId(design, p) ?? design.deckSheetId, pocketPart(p)));
 		const region = regionOf(design, p.host);
 		if (!region) {
-			errors.push(`${p.name}: the part it is cut into is missing`);
+			fail(`${p.name}: the part it is cut into is missing`);
 			continue;
 		}
 		// An opening may go anywhere on its region's net; the knife does not care
@@ -142,10 +156,10 @@ export function validate(document: DesignState): string[] {
 		const ib = p.y + (sides.bottom ? p.wallDepth + f : 0);
 		const it = p.y + p.h - (sides.top ? p.wallDepth + f : 0);
 
-		if (!p.name.trim()) errors.push('A pocket needs a name');
-		if (p.w <= 0 || p.h <= 0) errors.push(`${p.name}: opening dimensions must be positive`);
+		if (!p.name.trim()) fail('A pocket needs a name');
+		if (p.w <= 0 || p.h <= 0) fail(`${p.name}: opening dimensions must be positive`);
 		if (router && (p.w <= design.bitWidth || p.h <= design.bitWidth)) {
-			errors.push(`${p.name}: opening is too small for the router bit`);
+			fail(`${p.name}: opening is too small for the router bit`);
 		}
 		const onDeckPanel =
 			p.host.kind === 'deck' &&
@@ -153,7 +167,7 @@ export function validate(document: DesignState): string[] {
 			p.y >= deck.bottom &&
 			p.x + p.w <= deck.right &&
 			p.y + p.h <= deck.top;
-		if (!onDeckPanel && !onNet(boxOutline(p.x, p.y, p.x + p.w, p.y + p.h))) errors.push(offNet);
+		if (!onDeckPanel && !onNet(boxOutline(p.x, p.y, p.x + p.w, p.y + p.h))) fail(offNet);
 		const hostSupport =
 			p.host.kind === 'support' ? design.supports.find((item) => item.id === hostId(p)) : null;
 		// Walls folded from a riser's top panel hang inside it and must clear its floor.
@@ -163,17 +177,17 @@ export function validate(document: DesignState): string[] {
 			SIDES.some((side) => sides[side]) &&
 			p.wallDepth >= hostSupport.h
 		) {
-			errors.push(`${p.name}: folded walls reach past the floor of ${hostSupport.name}`);
+			fail(`${p.name}: folded walls reach past the floor of ${hostSupport.name}`);
 		}
-		if (ir <= il || it <= ib) errors.push(`${p.name}: walls and flanges consume the entire pocket`);
+		if (ir <= il || it <= ib) fail(`${p.name}: walls and flanges consume the entire pocket`);
 		if (p.wallDepth <= 0 && SIDES.some((side) => sides[side])) {
-			errors.push(`${p.name}: wall depth must be positive`);
+			fail(`${p.name}: wall depth must be positive`);
 		}
-		if (!router && p.relief <= 0) errors.push(`${p.name}: corner relief must be positive`);
+		if (!router && p.relief <= 0) fail(`${p.name}: corner relief must be positive`);
 
 		const activePulls = SIDES.filter((side) => p.pulls[side]);
 		if (activePulls.length && p.pullDiameter <= 0) {
-			errors.push(`${p.name}: finger-pull diameter must be positive`);
+			fail(`${p.name}: finger-pull diameter must be positive`);
 		}
 		for (const side of activePulls) {
 			const available =
@@ -184,12 +198,12 @@ export function validate(document: DesignState): string[] {
 					: sides[side]
 						? p.h - p.relief * 2
 						: it - ib;
-			if (p.pullDiameter >= available) errors.push(`${p.name}: ${side} finger pull is too wide`);
+			if (p.pullDiameter >= available) fail(`${p.name}: ${side} finger pull is too wide`);
 			if (sides[side] && p.pullDepth <= 0) {
-				errors.push(`${p.name}: finger-pull wall reach must be positive`);
+				fail(`${p.name}: finger-pull wall reach must be positive`);
 			}
 			if (sides[side] && p.pullDepth >= p.wallDepth - p.relief / 2) {
-				errors.push(`${p.name}: ${side} finger pull reaches the flange fold`);
+				fail(`${p.name}: ${side} finger pull reaches the flange fold`);
 			}
 			const radius = p.pullDiameter / 2;
 			const reach = {
@@ -207,7 +221,7 @@ export function validate(document: DesignState): string[] {
 					(side === 'left' && p.x - radius < deck.left)
 				);
 			if (!withinDeck && !onNet(reach)) {
-				errors.push(
+				fail(
 					p.host.kind === 'deck'
 						? `${p.name}: ${side} finger pull crosses the finished top deck`
 						: `${p.name}: ${side} finger pull runs off ${region.name}`
@@ -222,7 +236,10 @@ export function validate(document: DesignState): string[] {
 			const b = design.pockets[j]!;
 			if (!sameRegion(a.host, b.host)) continue;
 			const boxesOverlap = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-			if (boxesOverlap && openingsOverlap(a, b)) errors.push(`${a.name} overlaps ${b.name}`);
+			if (boxesOverlap && openingsOverlap(a, b)) {
+				const sheetId = pocketSheetId(design, a) ?? design.deckSheetId;
+				failing(onSheet(sheetId, pocketPart(b), pocketPart(a)))(`${a.name} overlaps ${b.name}`);
+			}
 		}
 	}
 
@@ -237,7 +254,9 @@ export function validate(document: DesignState): string[] {
 		}));
 	for (const tray of trayOpenings) {
 		if (router && (tray.w <= design.bitWidth || tray.h <= design.bitWidth)) {
-			errors.push(`${tray.item.name}: opening is too small for the router bit`);
+			failing(onSheet(design.deckSheetId, supportPart(tray.item)))(
+				`${tray.item.name}: opening is too small for the router bit`
+			);
 		}
 		for (const pocket of design.pockets) {
 			if (pocket.host.kind !== 'deck') continue;
@@ -247,7 +266,9 @@ export function validate(document: DesignState): string[] {
 				tray.y < pocket.y + pocket.h &&
 				tray.y + tray.h > pocket.y
 			) {
-				errors.push(`${tray.item.name} overlaps ${pocket.name}`);
+				failing(onSheet(design.deckSheetId, pocketPart(pocket), supportPart(tray.item)))(
+					`${tray.item.name} overlaps ${pocket.name}`
+				);
 			}
 		}
 	}
@@ -256,56 +277,57 @@ export function validate(document: DesignState): string[] {
 			const a = trayOpenings[i]!;
 			const b = trayOpenings[j]!;
 			if (a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y) {
-				errors.push(`${a.item.name} overlaps ${b.item.name}`);
+				failing(onSheet(design.deckSheetId, supportPart(b.item), supportPart(a.item)))(
+					`${a.item.name} overlaps ${b.item.name}`
+				);
 			}
 		}
 	}
 
 	for (const r of design.supports) {
-		if (!r.name.trim()) errors.push('A support needs a name');
+		const fail = failing(onSheet(r.sheetId, supportPart(r)));
+		if (!r.name.trim()) fail('A support needs a name');
 		if (r.w <= 0 || r.d <= 0 || r.h <= 0) {
-			errors.push(`${r.name}: assembled dimensions must be positive`);
+			fail(`${r.name}: assembled dimensions must be positive`);
 		}
-		if (r.kind !== 'tray' && r.seam <= 0)
-			errors.push(`${r.name}: corner tab depth must be positive`);
+		if (r.kind !== 'tray' && r.seam <= 0) fail(`${r.name}: corner tab depth must be positive`);
 		if (
 			r.kind !== 'tray' &&
 			r.cornerClosure === 'lock' &&
 			r.d - 2 * Math.min(r.seam, r.d / 3) <= design.material + 0.4
 		) {
-			errors.push(`${r.name}: depth is too small for separated locking slots`);
+			fail(`${r.name}: depth is too small for separated locking slots`);
 		}
 		if ((r.kind === 'tray' || r.bottomFlange) && r.flange <= 0) {
-			errors.push(`${r.name}: glue flange must be positive`);
+			fail(`${r.name}: glue flange must be positive`);
 		}
 
 		if (r.kind === 'tray') {
 			const metrics = trayMetrics(r);
-			if (r.overlap < 0 || r.taper < 0)
-				errors.push(`${r.name}: overlap and taper cannot be negative`);
+			if (r.overlap < 0 || r.taper < 0) fail(`${r.name}: overlap and taper cannot be negative`);
 			if (metrics.bottomW <= 0 || metrics.bottomD <= 0) {
-				errors.push(`${r.name}: wall taper consumes the tray bottom`);
+				fail(`${r.name}: wall taper consumes the tray bottom`);
 			}
 			if (r.mount.anchor !== 'deck-underside') {
-				errors.push(`${r.name}: recessed tray must mount under the deck`);
+				fail(`${r.name}: recessed tray must mount under the deck`);
 			}
 			const activePulls = SIDES.filter((side) => trayHasPull(r, side));
 			if (activePulls.length && r.pullDiameter <= 0) {
-				errors.push(`${r.name}: finger-pull diameter must be positive`);
+				fail(`${r.name}: finger-pull diameter must be positive`);
 			}
 			for (const side of activePulls) {
 				const radius = r.pullDiameter / 2;
 				const mouthLength = side === 'top' || side === 'bottom' ? metrics.mouthW : metrics.mouthD;
 				const reliefWidth = trayPullWidthAtMouth(r);
 				if (radius <= metrics.overlap) {
-					errors.push(`${r.name}: ${side} finger-pull radius must exceed the deck overlap`);
+					fail(`${r.name}: ${side} finger-pull radius must exceed the deck overlap`);
 				}
 				if (reliefWidth + design.minimumWeb * 2 >= mouthLength) {
-					errors.push(`${r.name}: ${side} finger pull leaves too little corner flange`);
+					fail(`${r.name}: ${side} finger pull leaves too little corner flange`);
 				}
-				if (r.pullDepth <= 0) errors.push(`${r.name}: finger-pull wall reach must be positive`);
+				if (r.pullDepth <= 0) fail(`${r.name}: finger-pull wall reach must be positive`);
 				if (r.pullDepth >= metrics.wallReach - design.material / 2) {
-					errors.push(`${r.name}: ${side} finger pull reaches the tray bottom fold`);
+					fail(`${r.name}: ${side} finger pull reaches the tray bottom fold`);
 				}
 				const x = design.deckX + r.assemblyX;
 				const y = design.deckY + r.assemblyY;
@@ -315,24 +337,27 @@ export function validate(document: DesignState): string[] {
 					(side === 'bottom' && y - radius < deck.bottom) ||
 					(side === 'left' && x - radius < deck.left)
 				) {
-					errors.push(`${r.name}: ${side} finger pull crosses the finished top deck`);
+					// The pull is cut into the deck, not the tray's own net.
+					failing(onSheet(design.deckSheetId, supportPart(r)))(
+						`${r.name}: ${side} finger pull crosses the finished top deck`
+					);
 				}
 			}
 		} else if (r.mount.anchor === 'support-top') {
 			const { supportId } = r.mount;
 			if (!design.supports.some((candidate) => candidate.id === supportId)) {
-				errors.push(`${r.name}: assembly mount is missing`);
+				fail(`${r.name}: assembly mount is missing`);
 			}
 		}
 
 		if (supportHasAncestor(r, r.id, design.supports)) {
-			errors.push(`${r.name}: assembly mounts contain a cycle`);
+			fail(`${r.name}: assembly mounts contain a cycle`);
 		}
 
 		// A spanning support derives its height from the gap up to the deck, so an
 		// anchor at or above the deck leaves it nothing to fill.
 		if (r.heightMode === 'span' && resolveSupportHeight(r, design) <= 0) {
-			errors.push(`${r.name}: spanning height leaves no room below the top deck`);
+			fail(`${r.name}: spanning height leaves no room below the top deck`);
 		}
 
 		// Anything built inside the box has the deck as its ceiling. A fixed
@@ -345,15 +370,15 @@ export function validate(document: DesignState): string[] {
 			!supportHasAncestor(r, r.id, design.supports) &&
 			supportTopZ(r, design) > deckUndersideZ(design) + DECK_INTERFERENCE_TOLERANCE
 		) {
-			errors.push(`${r.name}: stands taller than the space under the top deck`);
+			fail(`${r.name}: stands taller than the space under the top deck`);
 		}
 		if (!design.sheets.some((sheet) => sheet.id === r.sheetId && sheet.workspace === 'packaging')) {
-			errors.push(`${r.name}: manufacturing sheet is missing`);
+			fail(`${r.name}: manufacturing sheet is missing`);
 		}
 
 		const flat = riserFlatBounds(r, design);
 		if (!router && (flat.left < 0 || flat.bottom < 0 || flat.right > SHEET || flat.top > SHEET)) {
-			errors.push(`${r.name}: flat pattern does not fit its sheet`);
+			fail(`${r.name}: flat pattern does not fit its sheet`);
 		}
 		if (
 			!router &&
@@ -363,7 +388,7 @@ export function validate(document: DesignState): string[] {
 			flat.bottom < bounds.top &&
 			flat.top > bounds.bottom
 		) {
-			errors.push(`${r.name}: flat pattern overlaps the top deck`);
+			fail(`${r.name}: flat pattern overlaps the top deck`);
 		}
 
 		const placementLimits = supportPlacementLimits(r, design.supports, design);
@@ -373,7 +398,7 @@ export function validate(document: DesignState): string[] {
 			r.assemblyX > placementLimits.maxX ||
 			r.assemblyY > placementLimits.maxY
 		) {
-			errors.push(`${r.name}: assembly footprint crosses its mount surface`);
+			fail(`${r.name}: assembly footprint crosses its mount surface`);
 		}
 	}
 
@@ -386,15 +411,21 @@ export function validate(document: DesignState): string[] {
 				const ab = riserFlatBounds(a, design);
 				const bb = riserFlatBounds(b, design);
 				if (ab.left < bb.right && ab.right > bb.left && ab.bottom < bb.top && ab.top > bb.bottom) {
-					errors.push(`${a.name} overlaps ${b.name} on their sheet`);
+					failing(onSheet(a.sheetId, supportPart(b), supportPart(a)))(
+						`${a.name} overlaps ${b.name} on their sheet`
+					);
 				}
 			}
 		}
 	}
 
-	return [...new Set(errors)];
+	return distinctDiagnostics(found);
 }
 
+/** What selecting an opening selects: an imported drawing is picked whole. */
+const pocketPart = (pocket: Pocket): Selection =>
+	pocket.groupId ? { kind: 'pocket-group', id: pocket.groupId } : { kind: 'pocket', id: pocket.id };
+const supportPart = (support: Support): Selection => ({ kind: 'support', id: support.id });
 const hostId = (pocket: Pocket) => (pocket.host.kind === 'support' ? pocket.host.supportId : null);
 const boxOutline = (left: number, bottom: number, right: number, top: number): Point[] => [
 	{ x: left, y: bottom },

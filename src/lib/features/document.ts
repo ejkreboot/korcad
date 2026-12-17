@@ -42,6 +42,7 @@ function deckSheet(machineProfileId: string): Sheet {
 export function createDefaultDesign(workspaceId: WorkspaceId = DEFAULT_WORKSPACE): DesignState {
 	const workspace = workspaceById(workspaceId);
 	const blank: DesignState = {
+		name: '',
 		stock: createDefaultStock(),
 		toolpathOrder: 'optimized',
 		machineProfiles: [createStockMachineProfile(workspace.fabricationMode)],

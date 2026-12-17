@@ -26,6 +26,7 @@ import { validate } from '$lib/features/packaging/validation.js';
 import { packagingData } from '$lib/features/packaging/view.js';
 import { createDefaultDesign } from '$lib/features/document.js';
 import { partOpeningsDesign, patchDesign, supportDesign, view } from '../../support/designs.js';
+import { messages } from '../../support/diagnostics.js';
 
 /** Openings cut into any stock region: the deck blank or a support's net. */
 
@@ -131,7 +132,7 @@ describe('openings in a part', () => {
 				createPocket({ id: 'off', name: 'Off', host: riserRef, x: 280, y: 40, w: 15, h: 10 })
 			]
 		});
-		expect(validate(design)).toContain('Off: opening runs off Riser 1');
+		expect(messages(validate(design))).toContain('Off: opening runs off Riser 1');
 	});
 
 	it('may not fold walls deeper than the riser it hangs inside', () => {
@@ -150,7 +151,9 @@ describe('openings in a part', () => {
 				})
 			]
 		});
-		expect(validate(design)).toContain('Deep: folded walls reach past the floor of Riser 1');
+		expect(messages(validate(design))).toContain(
+			'Deep: folded walls reach past the floor of Riser 1'
+		);
 	});
 
 	it('is punched through its face in 3D, with its walls folded inside the part', () => {
@@ -171,7 +174,7 @@ describe('openings in a part', () => {
 			pockets: [createPocket({ id: 'lost', name: 'Lost', host: trayRef, x: 0, y: 0, w: 1, h: 1 })],
 			supports: []
 		});
-		expect(validate(design)).toContain('Lost: the part it is cut into is missing');
+		expect(messages(validate(design))).toContain('Lost: the part it is cut into is missing');
 	});
 });
 

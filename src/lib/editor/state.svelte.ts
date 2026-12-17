@@ -15,6 +15,7 @@ import {
 	type SurfaceGrid,
 	type SurfaceMap
 } from '$lib/core/cam/surface.js';
+import { inPanel, type Diagnostic } from '$lib/core/design/diagnostics.js';
 import { sameMaterialPreset, type MaterialPreset } from '$lib/core/design/material.js';
 import {
 	addProfile,
@@ -81,14 +82,19 @@ export function createEditorState(initial: DesignState = createDefaultDesign()) 
 	// here whenever a command runs.
 	let canUndo = $state(false);
 	let canRedo = $state(false);
+	/** A gesture has changed the document and not yet been committed. */
+	let previewing = false;
 
 	/** The workspace the active sheet is drawn in. */
 	const workspace = $derived(activeWorkspace(design));
 	const geometry = $derived(workspace.geometry(design));
 	/** Export and simulation are gated on these, so a map that is on is checked with the design. */
-	const diagnostics = $derived([
+	const diagnostics = $derived<Diagnostic[]>([
 		...validateDocument(design),
-		...surfaceMapErrors(surfaceMap, referencedProfiles(design))
+		...surfaceMapErrors(surfaceMap, referencedProfiles(design)).map((message) => ({
+			message,
+			target: inPanel('surface')
+		}))
 	]);
 	/**
 	 * The active sheet's document view: stock plus the machine settings of the
@@ -112,6 +118,7 @@ export function createEditorState(initial: DesignState = createDefaultDesign()) 
 	function apply(next: DesignState): void {
 		design = reconcileDocument(next);
 		history.commit(design);
+		previewing = false;
 		syncHistory();
 	}
 
@@ -240,10 +247,12 @@ export function createEditorState(initial: DesignState = createDefaultDesign()) 
 		 */
 		preview(change: (design: DesignState) => DesignState) {
 			design = reconcileDocument(change(design));
+			previewing = true;
 		},
 		/** Ends a gesture, recording everything since the last commit as one step. */
 		commit() {
 			history.commit(design);
+			previewing = false;
 			syncHistory();
 		},
 		select(next: Selection | null) {
@@ -261,6 +270,10 @@ export function createEditorState(initial: DesignState = createDefaultDesign()) 
 		newDesign(workspaceId: WorkspaceId) {
 			selected = null;
 			apply(createDefaultDesign(workspaceId));
+		},
+		/** Names the project, which its saved and exported files are named after. */
+		renameProject(name: string) {
+			apply({ ...design, name: name.trim() });
 		},
 		setStock<K extends keyof StockSettings>(key: K, value: StockSettings[K]) {
 			apply({ ...design, stock: { ...design.stock, [key]: value } });
@@ -353,7 +366,9 @@ export function createEditorState(initial: DesignState = createDefaultDesign()) 
 			});
 		},
 
+		/** Takes back the last step. Ignored mid-gesture, which has yet to become a step. */
 		undo() {
+			if (previewing) return;
 			const previous = history.undo(design);
 			if (previous) {
 				design = previous;
@@ -361,6 +376,7 @@ export function createEditorState(initial: DesignState = createDefaultDesign()) 
 			}
 		},
 		redo() {
+			if (previewing) return;
 			const next = history.redo(design);
 			if (next) {
 				design = next;

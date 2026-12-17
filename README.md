@@ -57,7 +57,8 @@ UPDATE_GOLDEN=1 npm run test:unit
 
 ## Features
 
-- design files: versioned, validated on import, with local drafts
+- design files: versioned, validated on import, named after the project, with local
+  drafts and a warning when the browser cannot keep one
 - material presets and table surfaces saved to files of their own and opened
   again, with the file named and unsaved changes flagged
 - Folded Packaging: fold allowance and bend deduction; pocket, perimeter (plain,
@@ -65,7 +66,8 @@ UPDATE_GOLDEN=1 npm run test:unit
   surfaces; a Three.js assembly preview
 - Flat Parts: parts, holes, and slots on independent sheets, with holding tabs;
   SVG import that turns closed outlines into parts and holes by how they nest
-- manufacturability validation, including every tool a sheet uses
+- manufacturability validation, including every tool a sheet uses, as a list of
+  problems that each lead to the part or panel at fault
 - drag-knife and router compensation, machining stages, route planning, router
   and knife passes, blade swivel before each plunge, knife lifts at sharp corners
   and tight curves, and bridge tabs
@@ -79,8 +81,8 @@ UPDATE_GOLDEN=1 npm run test:unit
 - design-file and SVG export
 - 2D SVG canvas with grid, CAD cursor, zoom and pan; drawing, dragging, and
   resizing
-- multi-sheet designs, a workspace switcher, named tools, undo/redo, and New
-  project
+- multi-sheet designs, a workspace switcher, named tools, undo/redo from the
+  toolbar or keyboard, and New project
 
 ## To do
 
@@ -96,7 +98,8 @@ UPDATE_GOLDEN=1 npm run test:unit
 
 The toolbar starts with the File menu: New Flat Parts project and New Folded
 Packaging project start over with one empty sheet (undo brings the previous design
-back), and Open and Save read and write design files. Next comes a box led by the
+back), and Open and Save read and write design files. The project's name sits beside
+it, and saved and exported files are named after it. Next comes a box led by the
 workspace chooser; the drawing tools beside it belong to the active sheet's workspace, and
 "+" on the sheet tabs adds a sheet in either. SVG and G-code export sit at the end.
 
@@ -150,7 +153,8 @@ a group are checked for overlap by their outlines rather than their boxes, so ke
 letters are allowed.
 
 Scroll to zoom, middle-drag or hold space to pan, and Snap constrains to a
-quarter-inch grid. One drag is one undo step.
+quarter-inch grid. One drag is one undo step. Ctrl or ⌘ + Z undoes and adding Shift
+redoes, in 2D and 3D; inside a text field the browser's own undo applies.
 
 ## Machine output
 

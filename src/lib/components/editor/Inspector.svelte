@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { display, parseDisplay } from '$lib/core/units.js';
 	import type { MachineSettings, StockSettings } from '$lib/core/design/types.js';
+	import type { SettingsPanel } from '$lib/core/design/diagnostics.js';
 	import { profileDeletion } from '$lib/core/design/profiles.js';
 	import { serializeMaterialPreset } from '$lib/core/design/material.js';
 	import { readMaterialFile } from '$lib/features/document.js';
@@ -20,7 +21,20 @@
 	import type { EditorState } from '$lib/editor/state.svelte.js';
 	import type { MachineLink } from '$lib/editor/machine-link.svelte.js';
 
-	let { editor, link }: { editor: EditorState; link: MachineLink } = $props();
+	let {
+		editor,
+		link,
+		panelRequest
+	}: {
+		editor: EditorState;
+		link: MachineLink;
+		/** The panel a diagnostic asked to see, and how many times one has been asked for. */
+		panelRequest: { readonly panel: SettingsPanel; readonly count: number } | null;
+	} = $props();
+
+	/** How a panel hears that it was asked for; zero until it is. */
+	const requested = (panel: SettingsPanel) =>
+		panelRequest?.panel === panel ? panelRequest.count : 0;
 
 	const design = $derived(editor.design);
 	/** The active sheet's workspace supplies its own panels. */
@@ -140,6 +154,7 @@
 		title="Material"
 		status={materialStatus}
 		badge={editor.materialUnsaved ? 'unsaved' : ''}
+		openRequest={requested('material')}
 	>
 		<FileLink
 			label="Material preset file"
@@ -213,7 +228,7 @@
 		</p>
 	</CollapsiblePanel>
 
-	<CollapsiblePanel title="Tool">
+	<CollapsiblePanel title="Tool" openRequest={requested('tool')}>
 		<p class="help">
 			These settings belong to the <strong>{machine.name}</strong> tool, which
 			{sheetName} is cut with. Sheets sharing this tool change with it.
@@ -454,7 +469,7 @@
 
 	<MachinePanel {editor} {link} />
 
-	<SurfaceMapPanel {editor} {link} />
+	<SurfaceMapPanel {editor} {link} openRequest={requested('surface')} />
 
 	<RunPanel {editor} {link} />
 

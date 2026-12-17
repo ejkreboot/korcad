@@ -7,6 +7,7 @@ import { point, type Point } from '$lib/core/geometry/primitives.js';
 import type { DesignPath, MachineSettings } from '$lib/core/design/types.js';
 import { flatPartsDesign, withMachine } from '../../support/designs.js';
 import { intent } from '../../support/paths.js';
+import { messages } from '../../support/diagnostics.js';
 
 const knife = (settings: Partial<MachineSettings> = {}) =>
 	sheetView(
@@ -182,7 +183,7 @@ describe('lifted turns in G-code', () => {
 
 describe('lift settings validation', () => {
 	const errors = (settings: Partial<MachineSettings>) =>
-		validateMachineSettings(withMachine(flatPartsDesign('knife'), settings));
+		messages(validateMachineSettings(withMachine(flatPartsDesign('knife'), settings)));
 
 	it('accepts a lift angle up to 90 degrees and any radius from zero', () => {
 		expect(errors({ liftAngle: 90, liftRadius: 0 })).toEqual([]);

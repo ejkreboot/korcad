@@ -1,4 +1,5 @@
-import { cutDepth, referencedProfiles } from './machine.js';
+import { inPanel, type Diagnostic } from './diagnostics.js';
+import { cutDepth, machineProfileFor, referencedProfiles } from './machine.js';
 import type { DesignState, MachineProfile, MachineSettings } from './types.js';
 
 type NumericSetting = {
@@ -35,13 +36,23 @@ const ROUTER_POSITIVE: readonly (readonly [NumericSetting, string])[] = [
  * on the drawing. Profiles no sheet uses cannot emit a program, so they are not
  * held against the design.
  */
-export function validateMachineSettings(design: DesignState): string[] {
-	const errors: string[] = [];
-	if (!positive(design.stock.material)) errors.push('Material thickness must be positive');
-	for (const profile of referencedProfiles(design)) {
-		errors.push(...profileErrors(profile, design.stock.material));
+export function validateMachineSettings(design: DesignState): Diagnostic[] {
+	const found: Diagnostic[] = [];
+	if (!positive(design.stock.material)) {
+		found.push({ message: 'Material thickness must be positive', target: inPanel('material') });
 	}
-	return errors;
+	for (const profile of referencedProfiles(design)) {
+		// The Tool panel edits the active sheet's tool, so stay on that sheet when it uses this one.
+		const cutWith = design.sheets.filter(
+			(sheet) => machineProfileFor(design, sheet.id).id === profile.id
+		);
+		const sheet = cutWith.find(({ id }) => id === design.activeSheetId) ?? cutWith[0];
+		const target = inPanel('tool', sheet?.id ?? null);
+		for (const message of profileErrors(profile, design.stock.material)) {
+			found.push({ message, target });
+		}
+	}
+	return found;
 }
 
 function profileErrors(profile: MachineProfile, material: number): string[] {

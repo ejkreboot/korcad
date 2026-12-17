@@ -17,6 +17,7 @@ import { exteriorPaths, perimeterExtents } from '$lib/features/packaging/perimet
 import { riserPaths, trayPaths, trayPullWidthAtMouth } from '$lib/features/packaging/supports.js';
 import { validate } from '$lib/features/packaging/validation.js';
 import { view, withMachine, patchDesign } from '../../support/designs.js';
+import { messages } from '../../support/diagnostics.js';
 
 const tray = (overrides: Partial<Support> = {}): Support => ({
 	...supportDefaults(),
@@ -306,7 +307,9 @@ describe('pockets', () => {
 				})
 			]
 		});
-		expect(validate(design)).toContain('Tiny: walls and flanges consume the entire pocket');
+		expect(messages(validate(design))).toContain(
+			'Tiny: walls and flanges consume the entire pocket'
+		);
 	});
 
 	it('rejects overlapping pockets', () => {
@@ -315,7 +318,7 @@ describe('pockets', () => {
 		const design: DesignState = patchDesign(createDefaultDesign(), {
 			pockets: [at('a', 'A', 200), at('b', 'B', 250)]
 		});
-		expect(validate(design)).toContain('A overlaps B');
+		expect(messages(validate(design))).toContain('A overlaps B');
 	});
 });
 

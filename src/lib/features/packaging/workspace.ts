@@ -103,8 +103,8 @@ function removeSelection(design: DesignState, selection: Selection): DesignState
 }
 
 /**
- * An opening is framed where it is drawn on the deck; a support only on the
- * sheet its net is cut from.
+ * An opening is framed where it is drawn on the deck; a support on the sheet
+ * its net is cut from, and a tray on the deck too, by the opening it hangs in.
  */
 function selectionBounds(design: DesignState, selection: Selection, sheetId: string) {
 	const view = packagingSheetView(design, sheetId);
@@ -123,7 +123,12 @@ function selectionBounds(design: DesignState, selection: Selection, sheetId: str
 			: null;
 	}
 	const support = view.supports.find((candidate) => candidate.id === selection.id);
-	return support && support.sheetId === sheetId ? riserFlatBounds(support, view) : null;
+	if (!support) return null;
+	if (support.sheetId === sheetId) return riserFlatBounds(support, view);
+	if (support.kind !== 'tray' || sheetId !== view.deckSheetId) return null;
+	const left = view.deckX + support.assemblyX;
+	const bottom = view.deckY + support.assemblyY;
+	return { left, right: left + support.w, bottom, top: bottom + support.d };
 }
 
 export const PACKAGING_WORKSPACE: Workspace<'packaging'> = {

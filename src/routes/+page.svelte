@@ -5,10 +5,15 @@
 	import { createMachineLink } from '$lib/editor/machine-link.svelte.js';
 	import { sheetPrograms } from '$lib/editor/programs.js';
 	import { createToolState } from '$lib/editor/tools.svelte.js';
+	import { designHistorySignature } from '$lib/editor/history.js';
+	import { editsText, shortcutFor } from '$lib/editor/shortcuts.js';
+	import { boundsVisible } from '$lib/editor/viewport.js';
+	import type { Diagnostic, SettingsPanel } from '$lib/core/design/diagnostics.js';
 	import { display } from '$lib/core/units.js';
 	import type { WorkspaceId } from '$lib/core/design/workspace.js';
 	import { workspaceById } from '$lib/features/workspaces.js';
 	import {
+		designFileName,
 		designFileText,
 		download,
 		loadDraft,
@@ -22,12 +27,13 @@
 		saveProbeSettings,
 		saveSurfaceFile,
 		saveSurfaceMap,
-		slugify
+		sheetFileStem
 	} from '$lib/editor/persistence.js';
 	import AssemblyViewer from '$lib/components/editor/AssemblyViewer.svelte';
 	import Canvas from '$lib/components/editor/Canvas.svelte';
 	import { workspaceUi } from '$lib/components/workspaces/index.js';
 	import Icon from '$lib/components/icons/Icon.svelte';
+	import ProblemList from '$lib/components/editor/ProblemList.svelte';
 	import Inspector from '$lib/components/editor/Inspector.svelte';
 	import SheetTabs from '$lib/components/editor/SheetTabs.svelte';
 	import SimulationDialog from '$lib/components/editor/SimulationDialog.svelte';
@@ -50,9 +56,13 @@
 	let error = $state('');
 
 	const ui = $derived(workspaceUi(editor.workspace.id));
-	const baseName = $derived(
-		`${slugify(editor.design.sheets.find((s) => s.id === editor.design.activeSheetId)?.name ?? 'sheet')}`
-	);
+	const baseName = $derived(sheetFileStem(editor.design, editor.design.activeSheetId));
+	/** Whether the browser is keeping the draft. While it is not, closing the page loses the work. */
+	let draftSaved = $state(true);
+	/** The design as first opened or last written to a file, which is safe without a draft. */
+	let filedSignature = designHistorySignature(editor.design);
+	/** The settings panel a diagnostic was last followed to. */
+	let panelRequest = $state.raw<{ panel: SettingsPanel; count: number } | null>(null);
 
 	// Restoring runs once, outside the reactive graph, so it cannot re-enter
 	// the autosave effect below.
@@ -71,7 +81,8 @@
 	});
 
 	$effect(() => {
-		saveDraft(editor.design);
+		const saved = saveDraft(editor.design);
+		draftSaved = saved;
 	});
 
 	$effect(() => {
@@ -115,12 +126,45 @@
 		else tools.fit();
 	}
 
+	/**
+	 * Goes to where a diagnostic is put right: its settings panel, or its sheet
+	 * with the part at fault selected and in view.
+	 */
+	function reveal({ target }: Diagnostic): void {
+		const { sheetId } = target;
+		if (sheetId !== null && editor.design.sheets.some((sheet) => sheet.id === sheetId)) {
+			editor.setActiveSheet(sheetId);
+		}
+		if (target.at === 'panel') {
+			panelRequest = { panel: target.panel, count: (panelRequest?.count ?? 0) + 1 };
+			return;
+		}
+		tools.setViewMode('flat');
+		tools.select();
+		const part = target.parts[0] ?? null;
+		editor.select(part);
+		const bounds =
+			part && editor.workspace.selectionBounds(editor.design, part, editor.design.activeSheetId);
+		if (bounds && !boundsVisible(tools.view, tools.viewportBox, bounds)) tools.frame(bounds);
+	}
+
+	/**
+	 * Undo and redo from the keyboard, in 2D and 3D alike. An outline being
+	 * drawn is not in the document yet, so undo takes back its last corner.
+	 */
+	function handleShortcut(event: KeyboardEvent): void {
+		const shortcut = shortcutFor(event);
+		if (!shortcut || simulating || editsText(event.target)) return;
+		event.preventDefault();
+		if (tools.outline.length) {
+			if (shortcut === 'undo') tools.setOutline(tools.outline.slice(0, -1));
+		} else if (shortcut === 'undo') editor.undo();
+		else editor.redo();
+	}
+
 	function saveDesign(): void {
-		download(
-			`${slugify(editor.design.sheets[0]?.name ?? 'design')}.korcad.json`,
-			designFileText(editor.design),
-			'application/json'
-		);
+		download(designFileName(editor.design), designFileText(editor.design), 'application/json');
+		filedSignature = designHistorySignature(editor.design);
 		notice = 'Design file exported.';
 	}
 
@@ -227,7 +271,11 @@
 </script>
 
 <svelte:window
+	onkeydown={handleShortcut}
 	onbeforeunload={(event) => {
+		if (!draftSaved && designHistorySignature(editor.design) !== filedSignature) {
+			event.preventDefault();
+		}
 		// Leaving mid-program stops the stream, and GRBL finishes what it has
 		// buffered and waits there, spindle still on if it was.
 		if (link.job?.phase === 'running') event.preventDefault();
@@ -243,7 +291,7 @@
 </svelte:head>
 
 <main class="app-shell">
-	<Inspector {editor} {link} />
+	<Inspector {editor} {link} {panelRequest} />
 
 	<section class="workspace">
 		<header class="workspace-bar">
@@ -269,6 +317,15 @@
 		{/if}
 
 		<footer class="workspace-foot">
+			{#if !draftSaved}
+				<p class="draft-warning" role="alert">
+					<span>
+						This browser can't keep a draft of your work: its storage is full or blocked. Save a
+						design file before closing the page.
+					</span>
+					<button class="button" onclick={saveDesign}>Save design file</button>
+				</p>
+			{/if}
 			<div class="legend">
 				<span><i class="swatch cut"></i>Through cut</span>
 				{#if editor.workspace.capabilities.folding}
@@ -323,15 +380,12 @@
 				</p>
 				{#if error}
 					<p class="status error">{error}</p>
-				{:else if editor.diagnostics.length}
-					<p class="status error">
-						{editor.diagnostics[0]}{editor.diagnostics.length > 1
-							? ` (+${editor.diagnostics.length - 1} more)`
-							: ''}
-					</p>
-				{:else if importSummary && importSummary.design === editor.design}
+				{/if}
+				{#if editor.diagnostics.length}
+					<ProblemList diagnostics={editor.diagnostics} onReveal={reveal} />
+				{:else if !error && importSummary?.design === editor.design}
 					<p class="status ok">{importSummary.text}</p>
-				{:else}
+				{:else if !error}
 					<p class="status ok">geometry valid</p>
 				{/if}
 			</div>

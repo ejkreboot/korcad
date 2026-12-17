@@ -162,6 +162,17 @@ export function visibleRect(view: View, box: ViewportBox): View {
 	};
 }
 
+/** Whether all of `bounds`, in stock coordinates, is on screen. The view's y runs down, stock y up. */
+export function boundsVisible(view: View, box: ViewportBox, bounds: Bounds): boolean {
+	const visible = visibleRect(view, box);
+	return (
+		bounds.left >= visible.x &&
+		bounds.right <= visible.x + visible.w &&
+		SHEET - bounds.top >= visible.y &&
+		SHEET - bounds.bottom <= visible.y + visible.h
+	);
+}
+
 /**
  * One grid line. The index is its whole multiple of the current step, which
  * makes a stable key: the same line keeps its identity across frames instead

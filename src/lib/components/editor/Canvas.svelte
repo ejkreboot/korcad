@@ -97,6 +97,22 @@
 			closesOutline(tools.outline, controller.draftPoint(tools.cursor), closeRadius)
 	);
 
+	/** The box of every part at fault that is drawn on this sheet, once each. */
+	const faults = $derived.by(() => {
+		const sheetId = design.activeSheetId;
+		const parts = new Map(
+			editor.diagnostics.flatMap(({ target }) =>
+				target.at === 'sheet' && target.sheetId === sheetId
+					? target.parts.map((part) => [`${part.kind}:${part.id}`, part] as const)
+					: []
+			)
+		);
+		return [...parts].flatMap(([key, part]) => {
+			const bounds = editor.workspace.selectionBounds(design, part, sheetId);
+			return bounds ? [{ key, ...bounds }] : [];
+		});
+	});
+
 	const draftRect = $derived.by(() => {
 		if (!draft) return null;
 		return {
@@ -304,6 +320,16 @@
 					y1={tab.points[0].y}
 					x2={tab.points[1].x}
 					y2={tab.points[1].y}
+				/>
+			{/each}
+
+			{#each faults as box (box.key)}
+				<rect
+					class="fault-box"
+					x={box.left}
+					y={box.bottom}
+					width={Math.max(0, box.right - box.left)}
+					height={Math.max(0, box.top - box.bottom)}
 				/>
 			{/each}
 

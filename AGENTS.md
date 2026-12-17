@@ -61,7 +61,8 @@ src/lib/
     constants.ts, units.ts
     geometry/    primitives, outline (shapes, holding-tab splitting), contour (distance, containment)
     design/      types, workspace (WorkspaceDataMap), machine (SheetView), profiles, defaults,
-                 normalize, validation (tool settings), material (preset files)
+                 normalize, validation (tool settings), diagnostics (message and target),
+                 material (preset files)
     cam/         stages, compensation, routing, tabs (router bridges), gcode, simulation,
                  surface (the table's surface map)
     export/      svg, design-file (envelope)
@@ -82,12 +83,12 @@ src/lib/
   editor/        state.svelte.ts (sole owner of the document), tools, outline-draft, history,
                  viewport, persistence, text-files (open and save linked files),
                  serial (the Web Serial link), machine-link.svelte.ts (the controller and job for
-                 the UI), programs (a sheet's programs, shared by export and Run)
+                 the UI), programs (a sheet's programs, shared by export and Run), shortcuts
   viewer/        assembly-scene.ts: the only module that imports Three.js
   components/
     editor/      the shell: Canvas, Inspector, Toolbar, SheetTabs, WorkspaceSwitcher,
                  AssemblyViewer, SimulationDialog, CollapsiblePanel, MachinePanel,
-                 SurfaceMapPanel, RunPanel, FileLink
+                 SurfaceMapPanel, RunPanel, FileLink, ProblemList
     workspaces/  index.ts (UI registry), packaging/, flat-parts/: inspectors, canvas layers, controllers
     icons/       vendored Material Symbols path data, Icon.svelte, and MaskIcon.svelte
 routes/+page.svelte  the editor page
@@ -110,6 +111,7 @@ Tests enforce these boundaries:
 
 ```ts
 type DesignState = {
+	name: string; // the project's, empty until named; files are named after it
 	stock: StockSettings; // units, material, finish, grain, minimum web, tab width/count/height
 	toolpathOrder: ToolpathOrder;
 	machineProfiles: MachineProfile[];
@@ -198,6 +200,12 @@ Every change goes through `editor.update` (one undo step) or `editor.preview` (m
 then `editor.commit()`. That is where each workspace's `reconcile` runs. Workspace verbs are pure
 functions in `features/<workspace>/actions.ts`, so they can be tested without Svelte. A drag
 calls `preview` on each move and `commit` once, in both the 2D canvas and the 3D viewer.
+Undo and redo do nothing between the two, because the gesture is not yet a step.
+
+Keyboard undo and redo (`editor/shortcuts.ts`) are handled by the page, so they work in both
+views. A text field keeps the browser's own undo, and while an outline is being drawn undo takes
+back its last vertex. `saveDraft` reports whether the draft was kept; when it was not, the footer
+says so until it is, and leaving the page asks first.
 
 ## CAM And Machine Output
 
@@ -255,10 +263,13 @@ Never mutate inputs along the way.
   lifts; `generateGcode` recomputes them from the routed path and checks they line up with its
   points. Emitted as `; lift` and `; end of lift`, never shallower than the pass. The approach lands the tip, not the axis,
   on the start, so emitted travel differs from the plan by up to two blade offsets per path.
-- **Export requires validation.** Validation returns structured diagnostics, and nothing is
-  silently clamped or dropped. The simulator uses the same gate. `validateDocument` checks
-  every profile a sheet uses (`core/design/validation.ts`) before asking each workspace, so
-  machine settings are never left to a workspace to check.
+- **Export requires validation.** Validation returns `Diagnostic`s
+  (`core/design/diagnostics.ts`): a message, and a target saying where it is put right, either a
+  sheet with the parts at fault (the one to select first) or a settings panel. Nothing is
+  silently clamped or dropped. The footer lists them all, and the canvas marks each part through
+  `Workspace.selectionBounds`. The simulator uses the same gate. `validateDocument` checks every
+  profile a sheet uses (`core/design/validation.ts`) before asking each workspace, so machine
+  settings are never left to a workspace to check.
 - **Programs** use mm, G90, and G17, with the safe-Z moves stated in the header. The spindle
   starts only for router cutting, and the header says `SPINDLE MUST REMAIN OFF` otherwise.
   Each program ends with M5, a return to X0 Y0, safe Z, and M2. A workspace adds header lines

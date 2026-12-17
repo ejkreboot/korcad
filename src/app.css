@@ -350,6 +350,22 @@ input[type='number'] {
 	background: var(--surface);
 }
 
+/* Reads as the project's title until it is pointed at, then as the field it is. */
+.project-name {
+	width: 168px;
+	min-height: 32px;
+	border-color: transparent;
+	background: transparent;
+	font-family: inherit;
+	font-size: 13px;
+	text-align: left;
+	text-overflow: ellipsis;
+}
+
+.project-name:hover {
+	border-color: var(--line-strong);
+}
+
 .sheet-tabs {
 	display: flex;
 	gap: 2px;
@@ -768,9 +784,20 @@ input[type='number'] {
 	fill: var(--accent);
 }
 
+/* Where a problem is, under the handles so that a part at fault can still be dragged clear. */
+.drawing .fault-box {
+	fill: var(--danger);
+	fill-opacity: 0.1;
+	stroke: var(--danger);
+	stroke-width: 1.5;
+	vector-effect: non-scaling-stroke;
+	pointer-events: none;
+}
+
 /* ---- status ---- */
 
 .workspace-foot {
+	position: relative;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -879,6 +906,25 @@ input[type='number'] {
 }
 .swatch.tab {
 	border-color: var(--tab);
+}
+
+.draft-warning {
+	display: flex;
+	flex: 1 0 100%;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 12px;
+	margin: 0;
+	padding: 8px 12px;
+	border-radius: var(--radius);
+	background: var(--warn-bg);
+	color: var(--warn-ink);
+	font-size: 12px;
+}
+
+.draft-warning span {
+	flex: 1 1 240px;
 }
 
 .status {

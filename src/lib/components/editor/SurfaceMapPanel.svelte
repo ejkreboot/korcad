@@ -32,7 +32,11 @@
 	import CollapsiblePanel from './CollapsiblePanel.svelte';
 	import FileLink from './FileLink.svelte';
 
-	let { editor, link }: { editor: EditorState; link: MachineLink } = $props();
+	let {
+		editor,
+		link,
+		openRequest
+	}: { editor: EditorState; link: MachineLink; openRequest: number } = $props();
 
 	const map = $derived(editor.surfaceMap);
 	const units = $derived(editor.design.stock.units);
@@ -187,6 +191,7 @@
 	title="Table surface"
 	status={surfaceStatus}
 	badge={editor.surfaceUnsaved ? 'unsaved' : ''}
+	{openRequest}
 >
 	<FileLink
 		label="Table surface file"

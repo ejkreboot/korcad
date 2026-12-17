@@ -32,6 +32,10 @@ import {
 	dragView
 } from '../../support/designs.js';
 import { validate } from '$lib/features/packaging/validation.js';
+import { messages } from '../../support/diagnostics.js';
+
+/** What validation says of a design. */
+const problems = (document: DesignState) => messages(validate(document));
 
 const riser = (overrides: Partial<Support> = {}): Support => ({
 	...supportDefaults(),
@@ -318,7 +322,7 @@ describe('dropping a support', () => {
 
 describe('vertical validation', () => {
 	const withRisers = (...supports: Support[]) =>
-		validate(
+		problems(
 			design({
 				supports,
 				sheets: [
@@ -421,7 +425,7 @@ describe('machine profiles across a packaging job', () => {
 		});
 
 	it('accepts a job whose sheets share a fabrication mode', () => {
-		expect(validate(twoSheets())).not.toContain(
+		expect(problems(twoSheets())).not.toContain(
 			'Sheets of one insert must all be cut with the same fabrication mode'
 		);
 	});
@@ -430,7 +434,7 @@ describe('machine profiles across a packaging job', () => {
 		// The two halves would not assemble, and neither sheet reveals it alone.
 		const mixed = twoSheets();
 		expect(
-			validate({
+			problems({
 				...mixed,
 				sheets: mixed.sheets.map((sheet) =>
 					sheet.id === 'parts' ? { ...sheet, machineProfileId: 'router' } : sheet
@@ -442,7 +446,7 @@ describe('machine profiles across a packaging job', () => {
 	it('ignores an empty sheet, which carries no parts to disagree about', () => {
 		const mixed = twoSheets();
 		expect(
-			validate({
+			problems({
 				...mixed,
 				sheets: [
 					...mixed.sheets,

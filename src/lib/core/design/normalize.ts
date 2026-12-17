@@ -164,6 +164,7 @@ export function normalizeDocument(raw: unknown, readers: DocumentReaders): Desig
 	const savedWorkspaces = isRecord(raw.workspaces) ? raw.workspaces : {};
 
 	let document: DesignState = {
+		name: typeof raw.name === 'string' ? raw.name : '',
 		stock: stock(raw.stock),
 		toolpathOrder: enumerated(raw.toolpathOrder, ['optimized', 'design'] as const, 'optimized'),
 		machineProfiles: profiles,

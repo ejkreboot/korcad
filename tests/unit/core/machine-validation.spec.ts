@@ -5,6 +5,7 @@ import type { DesignState, MachineSettings } from '$lib/core/design/types.js';
 import { createDefaultDesign } from '$lib/features/document.js';
 import { validateDocument } from '$lib/features/workspaces.js';
 import { flatPartsDesign } from '../../support/designs.js';
+import { messages } from '../../support/diagnostics.js';
 
 /** The Flat Parts sheet of `flatPartsDesign`, moved onto a profile of its own with `settings`. */
 function partsOnOwnProfile(settings: Partial<MachineSettings>): DesignState {
@@ -26,8 +27,10 @@ describe('machine settings validation', () => {
 	});
 
 	it('blocks a Flat Parts sheet on its own unsafe profile, naming the profile', () => {
-		const errors = validateDocument(
-			partsOnOwnProfile({ safeZ: -2, cutFeed: 0, plungeFeed: -5, spindleSpeed: 0 })
+		const errors = messages(
+			validateDocument(
+				partsOnOwnProfile({ safeZ: -2, cutFeed: 0, plungeFeed: -5, spindleSpeed: 0 })
+			)
 		);
 		expect(errors).toEqual(
 			expect.arrayContaining([
@@ -50,13 +53,13 @@ describe('machine settings validation', () => {
 	);
 
 	it('rejects values that are not finite', () => {
-		expect(validateMachineSettings(partsOnOwnProfile({ safeZ: Number.NaN }))).toEqual([
+		expect(messages(validateMachineSettings(partsOnOwnProfile({ safeZ: Number.NaN })))).toEqual([
 			'Parts router: safe Z must be positive'
 		]);
-		expect(validateMachineSettings(partsOnOwnProfile({ cutPast: Number.NaN }))).toEqual([
+		expect(messages(validateMachineSettings(partsOnOwnProfile({ cutPast: Number.NaN })))).toEqual([
 			'Parts router: cut past material must be zero or more'
 		]);
-		expect(validateMachineSettings(partsOnOwnProfile({ overcut: -1 }))).toEqual([
+		expect(messages(validateMachineSettings(partsOnOwnProfile({ overcut: -1 })))).toEqual([
 			'Parts router: overcut must be zero or more'
 		]);
 	});
@@ -64,7 +67,9 @@ describe('machine settings validation', () => {
 	it('checks a knife takes a whole number of passes', () => {
 		for (const knifePasses of [0, 1.5, Number.NaN]) {
 			expect(
-				validateMachineSettings(partsOnOwnProfile({ fabricationMode: 'knife', knifePasses }))
+				messages(
+					validateMachineSettings(partsOnOwnProfile({ fabricationMode: 'knife', knifePasses }))
+				)
 			).toEqual(['Parts router: passes must be a whole number, 1 or more']);
 		}
 		expect(validateMachineSettings(partsOnOwnProfile({ knifePasses: 0 }))).toEqual([]);
@@ -72,7 +77,9 @@ describe('machine settings validation', () => {
 
 	it('refuses a knife swivel as deep as its first pass, which would tear as before', () => {
 		const knife = (settings: Partial<MachineSettings>) =>
-			validateMachineSettings(partsOnOwnProfile({ fabricationMode: 'knife', ...settings }));
+			messages(
+				validateMachineSettings(partsOnOwnProfile({ fabricationMode: 'knife', ...settings }))
+			);
 		// 3 mm of material cut exactly through, in two passes of 1.5 mm.
 		expect(knife({ cutPast: 0, knifePasses: 2, swivelDepth: 1.4 })).toEqual([]);
 		expect(knife({ cutPast: 0, knifePasses: 2, swivelDepth: 1.5 })).toEqual([

@@ -43,11 +43,17 @@ export function loadDraft(): DesignState | null {
 	}
 }
 
-export function saveDraft(design: DesignState): void {
+/**
+ * Saves the draft, and says whether it was. A full or blocked storage quota
+ * must not interrupt editing, but the operator has to be told that closing the
+ * page would now lose their work.
+ */
+export function saveDraft(design: DesignState): boolean {
 	try {
 		localStorage.setItem(STORAGE_KEY, serializeDesign(design));
+		return true;
 	} catch {
-		// A full or blocked storage quota must not interrupt editing.
+		return false;
 	}
 }
 
@@ -146,6 +152,20 @@ export function slugify(value: string): string {
 			.replace(/[^a-z0-9]+/g, '-')
 			.replace(/(^-|-$)/g, '') || 'design'
 	);
+}
+
+/** The design file's name: the project's, or a plain one until it is named. */
+export function designFileName(design: DesignState): string {
+	return `${slugify(design.name || 'Untitled project')}.korcad.json`;
+}
+
+/**
+ * The stem of the files exported from a sheet. It leads with the project's name
+ * once there is one, since every packaging project has a sheet called Deck.
+ */
+export function sheetFileStem(design: DesignState, sheetId: string): string {
+	const sheet = slugify(design.sheets.find(({ id }) => id === sheetId)?.name ?? 'sheet');
+	return design.name ? `${slugify(design.name)}-${sheet}` : sheet;
 }
 
 /** Browser-only: hands the user a file. Never called from core. */

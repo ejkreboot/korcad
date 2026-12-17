@@ -123,6 +123,22 @@
 				</div>
 			{/if}
 		</div>
+		<!-- Committed when the field is left, so a name is one undo step rather than one a letter. -->
+		<input
+			class="project-name"
+			aria-label="Project name"
+			title="Project name, which saved and exported files are named after"
+			placeholder="Untitled project"
+			maxlength="80"
+			value={editor.design.name}
+			onchange={(event) => {
+				editor.renameProject(event.currentTarget.value);
+				event.currentTarget.value = editor.design.name;
+			}}
+			onkeydown={(event) => {
+				if (event.key === 'Enter') event.currentTarget.blur();
+			}}
+		/>
 	</div>
 
 	<div class="group" role="group" aria-label="Workspace and drawing tools">
@@ -223,7 +239,8 @@
 		<button
 			class="button icon"
 			aria-label="Undo"
-			title="Undo"
+			title="Undo (Ctrl or ⌘ + Z)"
+			aria-keyshortcuts="Control+Z Meta+Z"
 			disabled={!editor.canUndo}
 			onclick={() => editor.undo()}
 		>
@@ -232,7 +249,8 @@
 		<button
 			class="button icon"
 			aria-label="Redo"
-			title="Redo"
+			title="Redo (Ctrl or ⌘ + Shift + Z)"
+			aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"
 			disabled={!editor.canRedo}
 			onclick={() => editor.redo()}
 		>

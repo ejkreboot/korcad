@@ -210,6 +210,8 @@ export type Sheet = {
  * sheet it was saved on, but it is excluded from the history signature.
  */
 export type DesignState = {
+	/** What the operator calls the project, which its files are named after; empty until named. */
+	name: string;
 	stock: StockSettings;
 	toolpathOrder: ToolpathOrder;
 	machineProfiles: MachineProfile[];

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import Icon from '$lib/components/icons/Icon.svelte';
 
 	/**
@@ -14,6 +14,7 @@
 		status = '',
 		badge = '',
 		initiallyOpen = false,
+		openRequest = 0,
 		children
 	}: {
 		title: string;
@@ -22,15 +23,24 @@
 		/** A short flag after the status, such as "unsaved", that is never cut short. */
 		badge?: string;
 		initiallyOpen?: boolean;
+		/** Each new value above zero unfolds the panel and brings it into view. */
+		openRequest?: number;
 		children: Snippet;
 	} = $props();
 
 	// The panel owns its open state from here on: the prop is a starting point,
 	// not a binding, so a re-render never folds a panel the operator opened.
 	let expanded = $state(untrack(() => initiallyOpen));
+	let section = $state<HTMLElement>();
+
+	$effect(() => {
+		if (openRequest < 1) return;
+		expanded = true;
+		void tick().then(() => section?.scrollIntoView({ block: 'nearest' }));
+	});
 </script>
 
-<section class="panel collapsible" class:is-collapsed={!expanded}>
+<section bind:this={section} class="panel collapsible" class:is-collapsed={!expanded}>
 	<h2>
 		<button
 			class="collapse-toggle"

@@ -23,6 +23,7 @@ import { entityOutline, flatPartsGeometry } from '$lib/features/flat-parts/geome
 import { importSvg } from '$lib/features/flat-parts/import.js';
 import type { FlatPartsEntity } from '$lib/features/flat-parts/types.js';
 import { validateFlatParts } from '$lib/features/flat-parts/validation.js';
+import { messages } from '../../support/diagnostics.js';
 import { flatPartsSheetView, withFlatPartsSheet } from '$lib/features/flat-parts/view.js';
 import { FLAT_PARTS_WORKSPACE } from '$lib/features/workspaces.js';
 import { flatPartsDesign } from '../../support/designs.js';
@@ -158,7 +159,7 @@ describe('importing an SVG into Flat Parts', () => {
 			'nest.svg'
 		);
 		expect(entities(design).map((entity) => entity.kind)).toEqual(['profile', 'hole', 'profile']);
-		expect(validateFlatParts(design)).toContain(
+		expect(messages(validateFlatParts(design))).toContain(
 			'nest part 2: is inside nest part 1; a part nested inside another cannot be cut yet'
 		);
 	});

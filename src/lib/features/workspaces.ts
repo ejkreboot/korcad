@@ -1,5 +1,6 @@
 import type { Assembly } from '$lib/core/assembly/model.js';
 import type { GcodeOptions } from '$lib/core/cam/gcode.js';
+import type { Diagnostic } from '$lib/core/design/diagnostics.js';
 import type { MaterialValues } from '$lib/core/design/material.js';
 import type { WorkspaceReader } from '$lib/core/design/normalize.js';
 import { validateMachineSettings } from '$lib/core/design/validation.js';
@@ -126,7 +127,7 @@ export type Workspace<Id extends WorkspaceId = WorkspaceId> = WorkspaceReader & 
 	/** Flat geometry of one sheet; defaults to the active sheet. */
 	geometry(design: DesignState, sheetId?: string): Geometry;
 	/** Manufacturability messages for this workspace's part of the document. */
-	validate(design: DesignState): string[];
+	validate(design: DesignState): Diagnostic[];
 	/** The assembled 3D description, for a workspace with the `assembly` capability. */
 	assembly?(design: DesignState, selection: Selection | null): Assembly;
 	/** Options for the programs exported from one of this workspace's sheets. */
@@ -207,7 +208,7 @@ export function reconcileDocument(design: DesignState): DesignState {
  * workspace, so no sheet can export on an unsafe machine because its workspace
  * forgot to ask.
  */
-export function validateDocument(design: DesignState): string[] {
+export function validateDocument(design: DesignState): Diagnostic[] {
 	return [
 		...validateMachineSettings(design),
 		...presentWorkspaces(design).flatMap((workspace) => workspace.validate(design))

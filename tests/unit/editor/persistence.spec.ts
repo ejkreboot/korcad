@@ -7,6 +7,7 @@ import {
 	SURFACE_MAP_KEY
 } from '$lib/core/constants.js';
 import {
+	designFileName,
 	loadDraft,
 	loadMaterialFile,
 	loadSurfaceFile,
@@ -14,7 +15,8 @@ import {
 	saveDraft,
 	saveMaterialFile,
 	saveSurfaceFile,
-	saveSurfaceMap
+	saveSurfaceMap,
+	sheetFileStem
 } from '$lib/editor/persistence.js';
 import { materialPreset } from '$lib/features/document.js';
 import { foldedDesign } from '../../support/designs.js';
@@ -69,6 +71,31 @@ describe('drafts', () => {
 		expect(loadDraft()).toBeNull();
 		localStorage.setItem(STORAGE_KEY, JSON.stringify({ hello: 'world' }));
 		expect(loadDraft()).toBeNull();
+	});
+});
+
+describe('a draft that cannot be kept', () => {
+	it('is reported rather than lost in silence', () => {
+		expect(saveDraft(foldedDesign())).toBe(true);
+		vi.stubGlobal('localStorage', {
+			setItem: () => {
+				throw new DOMException('full', 'QuotaExceededError');
+			}
+		});
+		expect(saveDraft(foldedDesign())).toBe(false);
+	});
+});
+
+describe('file names', () => {
+	it('lead with the project once it is named', () => {
+		const named = { ...foldedDesign(), name: 'Mug box, large' };
+		expect(designFileName(named)).toBe('mug-box-large.korcad.json');
+		expect(sheetFileStem(named, 'deck')).toBe('mug-box-large-deck');
+	});
+
+	it('fall back to a plain name, and to the sheet alone', () => {
+		expect(designFileName(foldedDesign())).toBe('untitled-project.korcad.json');
+		expect(sheetFileStem(foldedDesign(), 'deck')).toBe('deck');
 	});
 });
 
