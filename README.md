@@ -67,7 +67,7 @@ UPDATE_GOLDEN=1 npm run test:unit
 - an enclosing box for the insert, from a catalog of 153 Uline literature mailers or a
   size of your own: fit checks, the smallest boxes that fit, a panel sized to the box,
   and the box in 3D with its lid open or closed
-- pack products of different sizes, heights, and shapes: square, round, or the outline in an
+- pack products of different sizes, heights, and shapes: rectangular, round, or the outline in an
   SVG drawing. KorCad decides what stands on the floor and what needs a riser or a tray
 - numbered sheets, each an insert, its parts, or a box, with 3D showing what the sheet is for
 - box and insert templates (mailer, carton, tray, lid, sleeve, bridge, pad), and more from a file

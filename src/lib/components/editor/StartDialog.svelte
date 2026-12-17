@@ -26,15 +26,17 @@
 
 	$effect(() => {
 		if (!dialog) return;
-		if (starter && !dialog.open) dialog.showModal();
-		else if (!starter && dialog.open) dialog.close();
+		if (starter && !dialog.open) {
+			dialog.showModal();
+			// Otherwise the browser focuses the first button, which is Close, and rings it.
+			dialog.focus();
+		} else if (!starter && dialog.open) dialog.close();
 	});
 </script>
 
-<!-- Takes the focus itself, so that it opens on its words and not on its Close button. -->
 <dialog
 	bind:this={dialog}
-	autofocus
+	tabindex="-1"
 	class="sheet-dialog"
 	aria-labelledby="start-title"
 	onclose={onClose}

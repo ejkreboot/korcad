@@ -3,7 +3,7 @@
 	import { readProductOutline } from '$lib/features/packaging/products.js';
 	import type { ProductShape } from '$lib/features/packaging/types.js';
 
-	/** The plan of a product: square, round, or the outline in a drawing of it. */
+	/** The plan of a product: rectangular, round, or the outline in a drawing of it. */
 	let {
 		shape,
 		outline,
@@ -17,7 +17,7 @@
 	} = $props();
 
 	const SHAPES = [
-		{ id: 'box', label: 'Square', title: 'Straight sides and square corners' },
+		{ id: 'box', label: 'Rectangular', title: 'Straight sides and square corners' },
 		{ id: 'round', label: 'Round', title: 'A circle or oval from above' },
 		{ id: 'outline', label: 'Outline', title: 'Any shape, from an SVG drawing of it at full size' }
 	] as const;
@@ -87,7 +87,7 @@
 	}
 
 	.segmented button {
-		padding: 0 8px;
+		padding: 0 4px;
 	}
 
 	.drawn {
