@@ -47,6 +47,8 @@ export type TemplateFlap<Side extends string = FlapSide> = {
 	readonly fold?: 'up' | 'down';
 	/** How far it folds, in degrees. */
 	readonly angle?: number;
+	/** Whether it is glued inside the panel it meets once folded, and so lies a board's thickness in from it. */
+	readonly glued?: boolean;
 	readonly slots?: readonly TemplateSlot[];
 	readonly flaps?: readonly TemplateFlap[];
 };
@@ -92,7 +94,8 @@ const tabbed = (id: string, on: RootSide, depth: Formula): TemplateFlap<RootSide
 		on: side,
 		depth: 'min(tab, L / 2 - t, W / 2 - t)',
 		inset: 't / 2',
-		taper: 'min(4, H / 4)'
+		taper: 'min(4, H / 4)',
+		glued: true
 	}))
 });
 
@@ -182,7 +185,14 @@ export const TEMPLATES: readonly Template[] = [
 									depth: 'W + t',
 									flaps: [
 										...closures('left'),
-										{ id: 'seam', on: 'far', depth: 'seam', inset: 't', taper: 'min(10, H / 4)' }
+										{
+											id: 'seam',
+											on: 'far',
+											depth: 'seam',
+											inset: 't',
+											taper: 'min(10, H / 4)',
+											glued: true
+										}
 									]
 								}
 							]
@@ -259,7 +269,9 @@ export const TEMPLATES: readonly Template[] = [
 									id: 'front',
 									on: 'far',
 									depth: 'H + t',
-									flaps: [{ id: 'seam', on: 'far', depth: 'seam', taper: 'min(6, L / 4)' }]
+									flaps: [
+										{ id: 'seam', on: 'far', depth: 'seam', taper: 'min(6, L / 4)', glued: true }
+									]
 								}
 							]
 						}
@@ -386,6 +398,7 @@ function readFlaps<Side extends string>(
 					: choice(flap.fold, ['up', 'down'] as const, `${id} fold`)
 			),
 			...optional('angle', flap.angle === undefined ? undefined : Number(flap.angle)),
+			...optional('glued', flap.glued === true ? true : undefined),
 			...optional(
 				'slots',
 				flap.slots === undefined ? undefined : list(flap.slots, 'slots').map(readSlot)

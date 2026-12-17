@@ -69,6 +69,8 @@ UPDATE_GOLDEN=1 npm run test:unit
   and the box in 3D with its lid open or closed
 - pack products of different sizes, heights, and shapes: rectangular, round, or the outline in an
   SVG drawing. KorCad decides what stands on the floor and what needs a riser or a tray
+- stickers, logos, text, and all-over print on any board cut here and on the box it ships in,
+  folded with the board in 3D and never cut
 - numbered sheets, each an insert, its parts, or a box, with 3D showing what the sheet is for
 - box and insert templates (mailer, carton, tray, lid, sleeve, bridge, pad), and more from a file
 - one fold model behind the flat pattern and the 3D view, which folds and unfolds on a slider
@@ -142,6 +144,32 @@ changed from the arrow on its tab, which says what the 3D view makes up:
 A design can hold several inserts, each on a sheet of its own with its own box. Making a sheet
 another type, or deleting it, takes its insert and that insert's trays and risers with it.
 
+## Graphics
+
+Graphics show what a package will look like. They appear on the plan, in 3D, and in exported SVG,
+and never in G-code. Add one from the Graphic tool beside the drawing, which puts it on the sheet
+you are looking at, or from the Graphics panel, which puts it on the lid of the box when there is
+one:
+
+- **Logo or picture**: a PNG, JPEG, WebP, or SVG. Print in one ink shows it as a one-colour press
+  would, with ink where the picture is dark.
+- **Sticker**: text or a picture on paper of its own, round, rounded, or square.
+- **Printed text**, in four typefaces and any ink.
+- **All-over print**: solid ink, stripes, dots, checks, or waves. Any print can be repeated too.
+
+On a piece you cut here, drag a graphic on the plan and scale it by its corners. It can cross
+folds: it is printed on the flat pattern, so it follows the board round them in 3D, and openings
+cut through it. Printed pieces are tinted with their board's color on the plan, so that white ink
+shows. A graphic can go on the inside face too, where the plan shows it faintly, as if through the
+board.
+
+A bought box has no flat pattern, so pick a face and place the graphic on the view of it in the
+panel, which catches on the middle lines. **Whole outside** repeats a print over every outer face.
+
+Pictures are kept in this browser's own database, apart from the draft, and go inside the design
+file when you save one. One longer than 2048 pixels is made smaller. In exported SVG they sit in a
+group called `artwork`, drawn as images rather than as vectors.
+
 ## Templates
 
 The Template tool adds a folded part by its inside size: a mailer, a carton, a tray, a lid, a
@@ -173,7 +201,8 @@ from, and open it with Template > Open template. It is a tree of flaps:
 Sizes are in millimeters, as numbers or formulas over the parameters and `t`, the board's
 thickness, with `+ - * /`, brackets, `min`, and `max`. A flap is `on` a side of the first panel
 (`bottom`, `right`, `top`, `left`) or of another flap (`left`, `far`, `right`, seen from its
-fold), and may have an `inset`, a `taper`, `slots`, and `flaps` of its own.
+fold), and may have an `inset`, a `taper`, `slots`, and `flaps` of its own. Mark a tab or seam
+`"glued": true` so that 3D seats it inside the panel it is glued to.
 
 ## Enclosing box
 

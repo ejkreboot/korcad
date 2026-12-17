@@ -1,3 +1,4 @@
+import type { Artwork } from './art.js';
 import type { Point } from '$lib/core/geometry/primitives.js';
 import type { Units } from '$lib/core/units.js';
 import type { MachiningStage } from '$lib/core/cam/stages.js';
@@ -241,6 +242,8 @@ export type DesignFile = {
 	readonly version: number;
 	readonly savedAt: string;
 	readonly design: DesignState;
+	/** The pictures the design names, when it uses any. */
+	readonly artwork?: readonly Artwork[];
 };
 
 /**

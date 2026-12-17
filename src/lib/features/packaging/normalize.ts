@@ -22,6 +22,7 @@ import type {
 	SupportMount,
 	TemplatePart
 } from './types.js';
+import { normalizeGraphics, pruneGraphics } from './graphics.js';
 import { readTemplate, TEMPLATES, type Template } from './templates.js';
 import { packagingData, withPackaging } from './view.js';
 
@@ -457,7 +458,7 @@ export function normalizePackaging(raw: unknown, document: DesignState): DesignS
 				normalizeSupport(support, index, every, products)
 			)
 		: [];
-	return withPackaging(matched, () => ({
+	const read = withPackaging(matched, () => ({
 		inserts: every,
 		foldCompensation: choice(
 			saved.foldCompensation,
@@ -478,6 +479,8 @@ export function normalizePackaging(raw: unknown, document: DesignState): DesignS
 		board: normalizeBoard(saved.board),
 		products,
 		parts,
-		templates
+		templates,
+		graphics: normalizeGraphics(saved.graphics)
 	}));
+	return pruneGraphics(read);
 }

@@ -21,6 +21,7 @@ import {
 	type PanelAction
 } from '$lib/features/packaging/manipulation.js';
 import { supportAssemblyOrigin } from '$lib/features/packaging/mounting.js';
+import { sheetPlacement } from '$lib/features/packaging/graphics.js';
 import { hostFor } from '$lib/features/packaging/regions.js';
 import { openingOutline } from '$lib/features/packaging/geometry.js';
 import {
@@ -134,6 +135,44 @@ export function createPackagingCanvas(editor: EditorState, tools: ToolState): Ca
 					actions.previewSupport(
 						support.id,
 						applySupportPlacement(dragView(), live, origin, stock, current)
+					);
+				}
+			};
+		}
+		const graphicTarget = target.closest<HTMLElement>('[data-graphic]');
+		if (graphicTarget) {
+			const graphic = actions.view.graphics.find(
+				(item) => item.id === graphicTarget.dataset.graphic
+			);
+			const placement = graphic && sheetPlacement(actions.view, graphic);
+			if (!graphic || !placement) return null;
+			actions.selectGraphic(graphic.id);
+			if (graphicTarget.dataset.graphicScale) {
+				const reach = (p: Point) => Math.hypot(p.x - placement.x, p.y - placement.y);
+				const start = Math.max(reach(stock), 0.1);
+				const smallest = MIN_COMPONENT / Math.min(graphic.w, graphic.h);
+				return {
+					move(current) {
+						const factor = Math.max(smallest, reach(current) / start);
+						actions.previewGraphic(graphic.id, {
+							w: round(graphic.w * factor),
+							h: round(graphic.h * factor)
+						});
+					}
+				};
+			}
+			return {
+				move(current) {
+					const { sheetWidth, sheetHeight } = editor.design.stock;
+					const along = (from: number, by: number, sheet: number) =>
+						snapWithin(from + by, 0, sheet, tools.snapEnabled);
+					actions.previewGraphicAt(
+						graphic.id,
+						placement.sheetId,
+						point(
+							along(placement.x, current.x - stock.x, sheetWidth),
+							along(placement.y, current.y - stock.y, sheetHeight)
+						)
 					);
 				}
 			};

@@ -1,5 +1,6 @@
 import {
 	assemblyBounds,
+	decalOn,
 	point3,
 	sheetShape,
 	type Assembly,
@@ -11,11 +12,13 @@ import {
 	type PartShape,
 	type Point3
 } from '$lib/core/assembly/model.js';
+import { joinMaps } from '$lib/core/design/art.js';
 import type { DesignState, Side } from '$lib/core/design/types.js';
 import { buildAssembly } from './assembly.js';
 import { enclosureInside, fitInsert, insertGroups, type EnclosureFit } from './enclosure.js';
 import type { AssemblyView } from '../workspaces.js';
-import type { Enclosure } from './types.js';
+import { graphicArt, graphicsOnFace, type LaidGraphic } from './graphics.js';
+import type { Enclosure, EnclosureFace } from './types.js';
 import { insertForSheet, insertOn, packagingData } from './view.js';
 
 /** The box around the insert, in the 3D preview. */
@@ -51,6 +54,9 @@ const boxLook = (color: Enclosure['color']): BoardLook => ({
 	flutes: null
 });
 
+const minus = (a: Point3) => point3(-a.x, -a.y, -a.z);
+const crossed = (a: Point3, b: Point3) =>
+	point3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 const along = (from: Point3, direction: Point3, distance: number): Point3 =>
 	point3(
 		from.x + direction.x * distance,
@@ -80,7 +86,12 @@ function swing(side: Side, degrees: number): Point3 {
  * A mailer's lid is hinged along the box's length, and a carton's four flaps
  * are half its width deep, so that the outer pair meet in the middle.
  */
-export function enclosureParts(box: Enclosure, floor: number, open: boolean): AssemblyPart[] {
+export function enclosureParts(
+	box: Enclosure,
+	floor: number,
+	open: boolean,
+	graphicsOn: (face: EnclosureFace) => readonly LaidGraphic[] = () => []
+): AssemblyPart[] {
 	const inside = enclosureInside(box);
 	const t = BOX_WALL;
 	const top = floor + inside.z;
@@ -100,6 +111,56 @@ export function enclosureParts(box: Enclosure, floor: number, open: boolean): As
 		block(-t, 0, floor, t, inside.y, inside.z, point3(-1, 0, 0)),
 		block(inside.x, 0, floor, t, inside.y, inside.z, point3(1, 0, 0))
 	];
+
+	// Looked at from its front, a box's length runs to the right and its width away.
+	const across = box.lengthAxis === 'x';
+	const right = across ? point3(1, 0, 0) : point3(0, -1, 0);
+	const away = across ? point3(0, 1, 0) : point3(1, 0, 0);
+	const up = point3(0, 0, 1);
+	/** A point by its distance along the front, back from it, and above the floor. */
+	const at = (l: number, d: number, h: number) =>
+		point3(right.x * l + away.x * d, (across ? 0 : inside.y) + right.y * l + away.y * d, floor + h);
+	/**
+	 * Lays a face's graphics on a board `w` by `h`, whose lower-left corner as it is
+	 * looked at is `corner`. `dx` and `dy` are from there to the middle of the face,
+	 * of which the board may be only part.
+	 */
+	const print = (
+		face: EnclosureFace,
+		corner: Point3,
+		u: Point3,
+		v: Point3,
+		[w, h]: readonly [number, number],
+		[dx, dy]: readonly [number, number] = [w / 2, h / 2],
+		thickness = 0
+	) => {
+		const outline = [
+			{ x: 0, y: 0 },
+			{ x: w, y: 0 },
+			{ x: w, y: h },
+			{ x: 0, y: h }
+		];
+		const facing = crossed(u, v);
+		const board = {
+			form: 'sheet',
+			outline,
+			holes: [],
+			frame: { origin: corner, u, v },
+			thickness
+		} as const;
+		for (const { graphic, map, layer } of graphicsOn(face)) {
+			const onto = joinMaps(map, { a: 1, b: 0, c: 0, d: 1, e: -dx, f: -dy });
+			const { repeat } = graphic;
+			const art = graphicArt(graphic);
+			parts.push(part(decalOn(board, facing, { art, map: onto, repeat, layer }), facing));
+		}
+	};
+	const [long, deep, high] = [box.length + t * 2, box.width + t * 2, inside.z + t];
+	const [left, back] = [minus(right), minus(away)];
+	print('front', at(-t, -t, -t), right, up, [long, high]);
+	print('back', at(box.length + t, box.width + t, -t), left, up, [long, high]);
+	print('left', at(-t, box.width + t, -t), back, up, [deep, high]);
+	print('right', at(box.length + t, -t, -t), away, up, [deep, high]);
 
 	/** The top edge of each wall, along the middle of its board. */
 	const edges = (z: number): Readonly<Record<Side, readonly [Point3, Point3]>> => ({
@@ -129,6 +190,13 @@ export function enclosureParts(box: Enclosure, floor: number, open: boolean): As
 		const front = panel(edges(top + t / 2)[hinge], hinge, degrees, box.width + t / 2);
 		// The tuck flap hangs inside the front wall, and follows the lid up half relaxed.
 		panel(front, hinge, open ? degrees - 45 : -90, Math.min(box.height, box.width / 2));
+		const toFront = swing(hinge, degrees);
+		const reach = box.width + t / 2;
+		const hinged = at(0, box.width + t / 2, inside.z + t / 2);
+		const lid = [box.length, reach] as const;
+		const middle = [box.length / 2, box.width / 2] as const;
+		print('lid', along(hinged, toFront, reach), right, minus(toFront), lid, middle, t);
+		print('lid-inside', hinged, right, toFront, lid, [middle[0], reach - middle[1]], t);
 		return parts;
 	}
 
@@ -140,18 +208,33 @@ export function enclosureParts(box: Enclosure, floor: number, open: boolean): As
 	for (const side of major) {
 		const lift = open ? t / 2 : t * 1.5;
 		panel(edges(top + lift)[side], side, degrees, box.width / 2);
+		// The outer pair meet in the middle of the lid, each with its own half of what is on it.
+		const direction = swing(side, degrees);
+		const half = [box.length, box.width / 2] as const;
+		if (side === major[0]) {
+			const edge = at(0, -t / 2, inside.z + lift);
+			print('lid', edge, right, direction, half, [box.length / 2, (box.width + t) / 2], t);
+		} else {
+			const edge = along(at(0, box.width + t / 2, inside.z + lift), direction, box.width / 2);
+			print('lid', edge, right, minus(direction), half, [box.length / 2, -t / 2], t);
+		}
 	}
 	return parts;
 }
 
-function enclosureGroup(box: Enclosure, fit: EnclosureFit, open: boolean): AssemblyGroup {
+function enclosureGroup(
+	box: Enclosure,
+	fit: EnclosureFit,
+	open: boolean,
+	graphicsOn: (face: EnclosureFace) => readonly LaidGraphic[]
+): AssemblyGroup {
 	return {
 		id: 'enclosure',
 		draggableId: null,
 		origin: { x: fit.corner.x, y: fit.corner.y },
 		selected: false,
 		enclosure: true,
-		parts: enclosureParts(box, fit.corner.z, open)
+		parts: enclosureParts(box, fit.corner.z, open, graphicsOn)
 	};
 }
 
@@ -184,7 +267,9 @@ export function buildBoxedAssembly(
 					: extentOf(bounds)
 		};
 	}
-	const boxed = enclosureGroup(box, fitInsert(inner, box), enclosureOpen);
+	const boxed = enclosureGroup(box, fitInsert(inner, box), enclosureOpen, (face) =>
+		insertId ? graphicsOnFace(data.graphics, insertId, face) : []
+	);
 	// Parts beside the insert move over for the box around it.
 	const shift = Math.max(0, (assemblyBounds([boxed])?.max.x ?? 0) - inner.max.x);
 	const groups = [

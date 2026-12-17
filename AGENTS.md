@@ -64,7 +64,8 @@ src/lib/
     design/      types, workspace (WorkspaceDataMap), machine (SheetView), profiles, defaults,
                  normalize, validation (tool settings), diagnostics (message and target),
                  dimensions (plan measurements and reference outlines),
-                 material (preset files), sheets (naming them)
+                 material (preset files), sheets (naming them),
+                 art (what a graphic looks like, and the maps that lay it on a surface)
     cam/         stages, compensation, routing, tabs (router bridges), gcode, simulation,
                  surface (the table's surface map), arcs (G2 and G3 from declared curves)
     export/      svg, design-file (envelope)
@@ -84,14 +85,16 @@ src/lib/
                    sizing the panel), box-catalog (Uline's sizes), enclosure-assembly (the insert
                    in its box), products (plans, openings, where each stands), templates (the format and built-in styles), template-net (one laid
                    out), parts (template parts in the document), hosts (what an opening is cut
-                   into), planner (a design from what it holds),
+                   into), graphics (stickers and print: surfaces, placing, reading),
+                   planner (a design from what it holds),
                    import (SVG outlines to openings)
     flat-parts/    types, view, actions, geometry, validation, manipulation, presets,
                    import (SVG outlines to parts and holes by nesting depth)
   editor/        state.svelte.ts (sole owner of the document), tools, outline-draft, history,
                  viewport, persistence, text-files (open and save linked files),
                  serial (the Web Serial link), machine-link.svelte.ts (the controller and job for
-                 the UI), programs (a sheet's programs, shared by export and Run), shortcuts
+                 the UI), artwork.svelte (the pictures, and drawings of art), artwork-storage
+                 (IndexedDB), art-drawing (art on a canvas), programs (a sheet's programs, shared by export and Run), shortcuts
   viewer/        assembly-scene.ts: the only module that imports Three.js
   components/
     editor/      the shell: TopBar, ToolRail, Canvas, Inspector, StartDialog, SheetTabs,
@@ -208,7 +211,7 @@ type DesignState = {
   use the net drawn without fold allowance. Emitted paths are golden, so a builder's path order
   and points stay put when its panels change.
 - **Templates.** `templates.ts` holds box and insert styles as data: a tree of flaps with formulas
-  over named sizes and `t`, the board's thickness. Formulas are parsed, never evaluated as code. A
+  over named sizes and `t`, the board's thickness. A `glued` flap is seated inside what it meets. Formulas are parsed, never evaluated as code. A
   `TemplatePart` names its template and sizes; a template from a file is kept in the design
   (`PackagingData.templates`) while a part uses it. `readTemplate` refuses a bad file with a
   reason. A new style is a new entry there, plus a check in `templates.spec.ts` that it folds to
@@ -226,6 +229,20 @@ type DesignState = {
   deterministic. The pack dialog draws from the same functions, so its pictures are what it makes.
   `planner.spec.ts` cuts every mix of five unlike products on three boards and requires no
   diagnostics: run it after touching supports, trays, or placement.
+- **Graphics.** A `Graphic` is art on a surface: a region's flat pattern, or a face of an insert's
+  box. On a pattern it is placed on the sheet and not on a panel. `artMap` carries sheet points to
+  the art, and `panelParts` lays that map on every panel as a `decal` of the panel's own shape, so
+  art crosses folds and is cut by openings with no clipping code. Its position is from the middle of
+  its surface's main face, so moves and resizes need not touch it; `pruneGraphics` in `reconcile`
+  drops it with its surface. A bought box's faces are framed in `enclosureParts`, each as it is
+  looked at from outside with the front towards you; `graphics.spec.ts` checks that each reads the
+  right way round. Graphics are never geometry, in no bounds, and never a diagnostic.
+- **Pictures are not in the document.** It names them by id. The editor's `artwork` store holds
+  them, IndexedDB keeps them between visits, and a design file carries those it uses beside the
+  design (`artwork` in the envelope). Never put one in `DesignState`: it is copied at every undo
+  step and written to `localStorage`. `drawArt` is the only thing that draws art, and the plan, the
+  export, and 3D all use what it draws. Pictures are only ever shown as images, and their data URLs
+  and colours are checked on reading (`readArtworks`, `boardColor`), since both go into markup.
 - **Enclosing box.** `Insert.enclosure` is the bought box that insert goes in, or `null`,
   measured by its inside and saved with its dimensions even when it came from the catalog. It is
   never cut. Fit is judged against the bounds of the folded insert (`assemblyBounds` over
@@ -445,8 +462,7 @@ and the empty crease program is gone.
 
 Next directions:
 
-- Graphics: stickers, logos, and printed faces. Each belongs on a panel of a net, which is what
-  says where it is on the sheet and in 3D. Keep images out of the draft's `localStorage`.
+- Graphics: drag them in 3D, export print as vectors with bleed, and print on packed products.
 - A stock origin other than the lower left.
 - Ramped or helical plunges for routers, a choice of climb or conventional milling, and a
   finishing pass.

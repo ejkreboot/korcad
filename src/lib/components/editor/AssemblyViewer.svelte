@@ -5,12 +5,14 @@
 	import {
 		applyFadeOpacity,
 		buildScene,
+		createArtTexture,
 		createFluteTexture,
 		createPaperTexture,
 		disposeGroup,
 		type BoardTextures,
 		type BuiltScene
 	} from '$lib/viewer/assembly-scene.js';
+	import { artKey, type Art } from '$lib/core/design/art.js';
 	import type { Assembly } from '$lib/core/assembly/model.js';
 	import type { Point } from '$lib/core/geometry/primitives.js';
 	import type { EditorState } from '$lib/editor/state.svelte.js';
@@ -177,11 +179,37 @@
 		key.shadow.normalBias = ((radius * 2) / key.shadow.mapSize.width) * 3;
 	}
 
+	/** Textures of the art shown, kept from one rebuild to the next and let go with the viewer. */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- only a rebuild reads it
+	const artTextures = new Map<string, ThreeModule.Texture>();
+	/** The art asked for by the rebuild under way. */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- as above
+	const artShown = new Set<string>();
+
+	function artTexture(art: Art, repeat: boolean): ThreeModule.Texture | null {
+		const key = `${repeat}:${artKey(art)}`;
+		artShown.add(key);
+		const existing = artTextures.get(key);
+		if (existing) return existing;
+		const drawn = editor.artwork.of(art);
+		if (!drawn || !runtime) return null;
+		const texture = createArtTexture(drawn.canvas, repeat);
+		texture.anisotropy = runtime.renderer.capabilities.getMaxAnisotropy();
+		artTextures.set(key, texture);
+		return texture;
+	}
+
 	/** Replaces the whole scene group. Cheap enough that edits need no diffing. */
 	function rebuild(): void {
 		if (!runtime) return;
 		disposeGroup(built?.root ?? null);
-		built = buildScene(assembly, runtime.textures);
+		artShown.clear();
+		built = buildScene(assembly, runtime.textures, artTexture);
+		for (const [key, texture] of artTextures) {
+			if (artShown.has(key)) continue;
+			texture.dispose();
+			artTextures.delete(key);
+		}
 		runtime.scene.add(built.root);
 		fitShadow();
 		applyFadeOpacity(built.fadingObjects, tools.fadeOpacity);
@@ -371,6 +399,8 @@
 				runtime.controls.dispose();
 				runtime.textures.paper.dispose();
 				runtime.textures.flutes.dispose();
+				artTextures.forEach((texture) => texture.dispose());
+				artTextures.clear();
 				runtime.renderer.dispose();
 				runtime = null;
 			}

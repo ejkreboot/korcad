@@ -6,6 +6,7 @@ import {
 	NO_ANNOTATIONS,
 	type Annotations
 } from '$lib/core/design/dimensions.js';
+import type { SheetArt } from '$lib/core/design/art.js';
 import type { Point } from '$lib/core/geometry/primitives.js';
 import type { DesignPath, Geometry, SheetSize } from '$lib/core/design/types.js';
 
@@ -31,6 +32,37 @@ function pathMarkup(path: DesignPath, height: number): string {
 			: ' stroke-dasharray="3 2"'
 		: '';
 	return `<${tag} points="${points}" fill="none" stroke="${stroke}" stroke-width="0.5"${dash}/>`;
+}
+
+/** Art with the drawing of it that is put in the file. */
+export type DrawnSheetArt = SheetArt & { readonly href: string };
+
+/**
+ * Art under the lines it is printed with, cut off where its board ends. The group
+ * is drawn with Y up, as the sheet is, so each picture is turned back over.
+ */
+function artMarkup(art: readonly DrawnSheetArt[], height: number): string {
+	if (!art.length) return '';
+	const items = art.map(({ href, placement, repeat, underneath, clip }, index) => {
+		const { x, y, w, h, rotation, mirrored } = placement;
+		const place = `translate(${round(x)} ${round(y)}) rotate(${round(rotation)}) scale(${mirrored ? -1 : 1} -1)`;
+		const corner = `${round(-w / 2)} ${round(-h / 2)}`;
+		const image = `<image width="${round(w)}" height="${round(h)}" preserveAspectRatio="none" href="${xmlEscape(href)}"`;
+		const boards = clip
+			.map(
+				(outline) =>
+					`<polygon points="${outline.map((p) => `${round(p.x)},${round(p.y)}`).join(' ')}"/>`
+			)
+			.join('');
+		const seen = underneath ? ' opacity="0.3"' : '';
+		return repeat
+			? `<defs><pattern id="art-${index}" patternUnits="userSpaceOnUse" width="${round(w)}" height="${round(h)}" patternTransform="${place} translate(${corner})">${image}/></pattern></defs><g fill="url(#art-${index})"${seen}>${boards}</g>`
+			: `<defs><clipPath id="art-${index}">${boards}</clipPath></defs><g clip-path="url(#art-${index})"${seen}>${image} transform="${place} translate(${corner})"/></g>`;
+	});
+	return (
+		`<g id="artwork" transform="translate(0 ${height}) scale(1 -1)">\n` +
+		`<!-- Printed on the board or stuck to it. Never cut. -->\n${items.join('\n')}\n</g>\n`
+	);
 }
 
 /** The group of lines and text that measure the drawing, or nothing at all when there are none. */
@@ -82,7 +114,8 @@ export function designSvg(
 	{ sheetWidth: width, sheetHeight: height }: SheetSize = {
 		sheetWidth: SHEET,
 		sheetHeight: SHEET
-	}
+	},
+	art: readonly DrawnSheetArt[] = []
 ): string {
 	const labelMarkup = labels
 		.map(
@@ -95,6 +128,7 @@ export function designSvg(
 		`<svg xmlns="http://www.w3.org/2000/svg" width="${round(width)}mm" height="${round(height)}mm" viewBox="0 0 ${width} ${height}">\n` +
 		`<!-- KorCad sheet: red=through cut, blue dashed=down fold, purple dotted=up fold. Origin is lower left in CAM coordinates. -->\n` +
 		`<rect width="${width}" height="${height}" fill="white"/>\n` +
+		artMarkup(art, height) +
 		`${geometry.paths.map((path) => pathMarkup(path, height)).join('\n')}\n` +
 		`${labelMarkup}\n` +
 		annotationMarkup(annotations, height) +

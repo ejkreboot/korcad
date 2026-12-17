@@ -1,3 +1,4 @@
+import type { Affine, Art } from '$lib/core/design/art.js';
 import type { Point } from '$lib/core/geometry/primitives.js';
 
 /**
@@ -67,7 +68,24 @@ export type SheetPart = {
 	readonly thickness: number;
 };
 
-export type PartShape = BoxPart | FootprintPart | SheetPart;
+/**
+ * Art lying on a board's face. It is the face's own shape, with the same
+ * openings through it, and `map` says what of the art falls where, so it stops
+ * at cuts and carries on round folds as ink does.
+ */
+export type DecalPart = Omit<SheetPart, 'form' | 'thickness'> & {
+	readonly form: 'decal';
+	/** How far it stands off the frame's plane along its normal. Negative is behind, and faces that way. */
+	readonly offset: number;
+	readonly art: Art;
+	/** Carries the frame's coordinates to the art's, which run from 0 to 1. */
+	readonly map: Affine;
+	readonly repeat: boolean;
+	/** Art with a higher layer covers art with a lower one. */
+	readonly layer: number;
+};
+
+export type PartShape = BoxPart | FootprintPart | SheetPart | DecalPart;
 
 export type AssemblyPart = PartShape & {
 	readonly material: AssemblyMaterial;
@@ -168,6 +186,21 @@ const normalized = (a: Point3): Point3 | null => {
 	return length > 1e-9 ? point3(a.x / length, a.y / length, a.z / length) : null;
 };
 
+/** How far art is drawn off the board, so that the two do not fight to be seen. */
+const DECAL_GAP = 0.12;
+
+/** Art on the face of a board that looks along `toward`, where `map` is from the board's own frame. */
+export function decalOn(
+	board: SheetPart,
+	toward: Point3,
+	{ art, map, repeat, layer }: Pick<DecalPart, 'art' | 'map' | 'repeat' | 'layer'>
+): DecalPart {
+	const { outline, holes, frame } = board;
+	const side = dot(crossed(frame.u, frame.v), toward) < 0 ? -1 : 1;
+	const offset = side * (board.thickness / 2 + DECAL_GAP);
+	return { form: 'decal', outline, holes, frame, offset, art, map, repeat, layer };
+}
+
 /**
  * A `sheet` shape from a planar outline and holes given in 3D. The frame is
  * fixed by the outline's first, second, and last vertices; `null` when those
@@ -220,7 +253,8 @@ function partCorners(part: AssemblyPart): Point3[] {
 			);
 			return thickened(face, crossed(u, v), part.thickness);
 		}
-		// A placement pad is drawn over the work; it is not board.
+		// A placement pad is drawn over the work, and art on it; neither is board.
+		case 'decal':
 		case 'footprint':
 			return [];
 	}

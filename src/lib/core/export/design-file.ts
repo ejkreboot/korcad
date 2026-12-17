@@ -1,12 +1,22 @@
 import { DESIGN_FORMAT, DESIGN_VERSION } from '$lib/core/constants.js';
+import { readArtworks, type Artwork } from '$lib/core/design/art.js';
 import type { DesignFile, DesignState } from '$lib/core/design/types.js';
 
-export function serializeDesign(design: DesignState, savedAt = new Date().toISOString()): string {
+/**
+ * A design as a file. `artwork` is the pictures it uses, which the document only
+ * names; a file with them is whole wherever it is opened.
+ */
+export function serializeDesign(
+	design: DesignState,
+	savedAt = new Date().toISOString(),
+	artwork: readonly Artwork[] = []
+): string {
 	const file: DesignFile = {
 		format: DESIGN_FORMAT,
 		version: DESIGN_VERSION,
 		savedAt,
-		design
+		design,
+		...(artwork.length ? { artwork } : {})
 	};
 	return JSON.stringify(file, null, 2);
 }
@@ -35,4 +45,10 @@ export function unwrapDesignFile(text: string): unknown {
 		);
 	}
 	return record.design;
+}
+
+/** The pictures a design file carries. Its envelope is checked as the design is read. */
+export function fileArtwork(text: string): Artwork[] {
+	const parsed: unknown = JSON.parse(text);
+	return readArtworks(Object(parsed).artwork);
 }

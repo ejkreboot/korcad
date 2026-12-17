@@ -110,7 +110,8 @@ export function templateNet(
 				role,
 				bend: ((flap.angle ?? 90) * Math.PI) / 180,
 				up: flap.fold === 'up'
-			}
+			},
+			...(flap.glued ? { lift: 1 } : {})
 		});
 		cutSlots(flap.slots, (x, y) => frame(base - x, y));
 		const ends = { right: [from, farFrom], far: [farFrom, farTo], left: [farTo, to] } as const;

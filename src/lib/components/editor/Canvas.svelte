@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SheetArtwork from './SheetArtwork.svelte';
 	import { dimensionLines, guideCorner, NO_ANNOTATIONS } from '$lib/core/design/dimensions.js';
 	import { clamp, snap } from '$lib/core/units.js';
 	import { point, type Point } from '$lib/core/geometry/primitives.js';
@@ -366,6 +367,7 @@
 				/>
 			{/each}
 
+			<SheetArtwork {editor} />
 			<ui.CanvasLayer {editor} {tools} plane="under" {drawing} {screenUnit} />
 
 			{#each editor.geometry.paths as path, index (index)}

@@ -51,7 +51,8 @@ export function createDefaultPackaging(): PackagingData {
 		board: DEFAULT_BOARD,
 		products: [],
 		parts: [],
-		templates: []
+		templates: [],
+		graphics: []
 	};
 }
 

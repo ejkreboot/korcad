@@ -69,7 +69,8 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
 	font: inherit;
 	letter-spacing: inherit;
 	color: inherit;
@@ -384,7 +385,8 @@ a:hover {
  * block; the one in use turns white and takes the accent.
  */
 input,
-select {
+select,
+textarea {
 	width: 100%;
 	min-height: var(--control);
 	padding: 4px 9px;
@@ -398,12 +400,14 @@ select {
 }
 
 input:hover:not(:disabled, [readonly]),
-select:hover:not(:disabled) {
+select:hover:not(:disabled),
+textarea:hover {
 	background-color: var(--field-hover);
 }
 
 input:focus-visible:not([type='range'], [type='checkbox'], [type='radio']),
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible {
 	border-color: var(--accent);
 	background-color: var(--surface);
 	outline: 3px solid color-mix(in srgb, var(--accent) 14%, transparent);
@@ -462,6 +466,32 @@ input[type='number']::-webkit-inner-spin-button,
 input[type='number']::-webkit-outer-spin-button {
 	margin: 0;
 	appearance: none;
+}
+
+textarea {
+	display: block;
+	min-height: 52px;
+	padding-block: 7px;
+	resize: vertical;
+}
+
+input[type='color'] {
+	padding: 3px;
+	cursor: pointer;
+}
+
+input[type='color']::-webkit-color-swatch-wrapper {
+	padding: 0;
+}
+
+input[type='color']::-webkit-color-swatch {
+	border: 1px solid rgb(24 34 45 / 0.12);
+	border-radius: 4px;
+}
+
+input[type='color']::-moz-color-swatch {
+	border: 1px solid rgb(24 34 45 / 0.12);
+	border-radius: 4px;
 }
 
 input[type='radio'] {

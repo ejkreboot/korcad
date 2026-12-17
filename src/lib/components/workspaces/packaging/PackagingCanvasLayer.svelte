@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { artCorners } from '$lib/core/design/art.js';
 	import { packagingActions } from '$lib/features/packaging/actions.js';
+	import { sheetGraphics } from '$lib/features/packaging/graphics.js';
 	import type { Corner, PanelAction } from '$lib/features/packaging/manipulation.js';
 	import { supportAssemblyOrigin } from '$lib/features/packaging/mounting.js';
 	import { perimeterBounds } from '$lib/features/packaging/perimeter.js';
@@ -128,6 +130,14 @@
 			{ name: 'nw' as Corner, x: b.left, y: b.top }
 		] as const;
 
+	/** Art that can be picked up here. One laid over a whole board is in the way unless it is being worked on. */
+	const sheetArt = $derived(
+		sheetGraphics(design, design.activeSheetId).filter(
+			({ id, repeat }) => !repeat || id === actions.selectedGraphicId
+		)
+	);
+	const selectedArt = $derived(sheetArt.find(({ id }) => id === actions.selectedGraphicId));
+
 	const supportNetBounds = $derived(
 		selectedSupport && selectedSupport.sheetId === design.activeSheetId
 			? riserFlatBounds(selectedSupport, packaging)
@@ -229,6 +239,21 @@
 	{/if}
 
 	{#if !drawing}
+		<!-- Art lies on the board, and under the openings through it. -->
+		{#each sheetArt as { id, placement } (id)}
+			<rect
+				class="hit-target"
+				data-graphic={id}
+				x={-placement.w / 2}
+				y={-placement.h / 2}
+				width={placement.w}
+				height={placement.h}
+				transform="translate({placement.x} {placement.y}) rotate({placement.rotation})"
+			/>
+		{/each}
+	{/if}
+
+	{#if !drawing}
 		<!-- Openings sit above the regions they are cut into, so they win the hit test. -->
 		{#each sheetPockets as pocket (pocket.id)}
 			<rect
@@ -300,6 +325,30 @@
 				data-handle={handle.name}
 				x={handle.x - 4 * screenUnit}
 				y={handle.y - 4 * screenUnit}
+				width={8 * screenUnit}
+				height={8 * screenUnit}
+				rx={screenUnit}
+			/>
+		{/each}
+	{/if}
+
+	{#if selectedArt && !drawing}
+		{@const { x, y, w, h, rotation } = selectedArt.placement}
+		<rect
+			class="selection-box"
+			x={-w / 2}
+			y={-h / 2}
+			width={w}
+			height={h}
+			transform="translate({x} {y}) rotate({rotation})"
+		/>
+		{#each artCorners(selectedArt.placement) as corner, index (index)}
+			<rect
+				class="resize-handle art-handle"
+				data-graphic={selectedArt.id}
+				data-graphic-scale="true"
+				x={corner.x - 4 * screenUnit}
+				y={corner.y - 4 * screenUnit}
 				width={8 * screenUnit}
 				height={8 * screenUnit}
 				rx={screenUnit}
@@ -397,6 +446,11 @@
 		cursor: ns-resize;
 	}
 
+	/* Scales about the middle, whichever way the art is turned. */
+	.art-handle {
+		cursor: nwse-resize;
+	}
+
 	.support-height-handle {
 		fill: var(--surface);
 		stroke: var(--accent);
@@ -407,6 +461,7 @@
 	:global(.drawing.panning) [data-panel-action],
 	:global(.drawing.panning) [data-pocket],
 	:global(.drawing.panning) [data-support],
+	:global(.drawing.panning) [data-graphic],
 	:global(.drawing.draw-mode) [data-panel-action] {
 		pointer-events: none;
 	}

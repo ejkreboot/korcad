@@ -109,6 +109,32 @@ describe('every template', () => {
 describe('made up', () => {
 	const t = 3;
 
+	it('glues its tabs and seams inside the panels they meet, not in the same place as them', () => {
+		for (const id of ['mailer', 'tray', 'lid', 'carton', 'sleeve']) {
+			const template = TEMPLATES.find((item) => item.id === id)!;
+			const { design } = addPart(roomy(), template, () => id);
+			const group = buildAssembly(design).groups.find((item) => item.id === `part:${id}`)!;
+			const tabs = group.parts.filter((part) => /tab|seam/.test(part.panel ?? ''));
+			expect(tabs.length, id).toBeGreaterThan(0);
+			for (const tab of tabs) {
+				const out = (part: AssemblyPart) => {
+					const { min, max } = assemblyBounds([{ ...group, parts: [part] }])!;
+					const { x, y, z } = tab.facing;
+					const far = (low: number, high: number, way: number) =>
+						Math.abs(way) < 0.5 ? 0 : way > 0 ? high : -low;
+					return far(min.x, max.x, x) + far(min.y, max.y, y) + far(min.z, max.z, z);
+				};
+				// The board it is glued to is the outermost of those that face the same way.
+				const { x, y, z } = tab.facing;
+				const beside = group.parts.filter(
+					(part) => part !== tab && part.facing.x * x + part.facing.y * y + part.facing.z * z > 0.99
+				);
+				const outermost = Math.max(...beside.map(out));
+				expect(outermost - out(tab), `${id} ${tab.panel}`).toBeCloseTo(design.stock.material, 6);
+			}
+		}
+	});
+
 	it('a mailer has the inside it was asked for, and its lid closes it', () => {
 		const at = made(withPart('mailer', { L: 220, W: 150, H: 60 }).design);
 		const inside = {
@@ -273,9 +299,9 @@ describe('a template from a file', () => {
 	};
 
 	it('comes into the design with its part, and leaves with it', () => {
-		const opened = PACKAGING_WORKSPACE.imports
-			.find((item) => item.id === 'template')!
-			.read(roomy(), 'deck', serializeTemplate(own), 'stand.json');
+		const entry = PACKAGING_WORKSPACE.imports.find((item) => item.id === 'template')!;
+		if (!('read' in entry)) throw new Error('A template is read as text');
+		const opened = entry.read(roomy(), 'deck', serializeTemplate(own), 'stand.json');
 		expect(packagingData(opened.design).templates).toEqual([readTemplate(own)]);
 		expect(validateDocument(opened.design)).toEqual([]);
 		// The file is whole: nothing has to be opened with it.

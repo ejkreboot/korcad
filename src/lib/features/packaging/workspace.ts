@@ -1,7 +1,8 @@
+import { ARTWORK_TYPES } from '$lib/core/design/art.js';
 import type { DesignState } from '$lib/core/design/types.js';
 import type { Selection } from '$lib/core/design/workspace.js';
 import type { SvgLabel } from '$lib/core/export/svg.js';
-import type { SheetType, Workspace } from '../workspaces.js';
+import type { SheetType, ToolPreset, Workspace } from '../workspaces.js';
 import {
 	pocketGroupBox,
 	releaseSheet,
@@ -23,6 +24,18 @@ import { importSvgOpenings } from './import.js';
 import { PACKAGING_MATERIAL } from './material.js';
 import { addPart, partBounds } from './parts.js';
 import { parseTemplateFile, templateFor, TEMPLATES } from './templates.js';
+import {
+	addGraphic,
+	graphicBounds,
+	pruneGraphics,
+	removeGraphic,
+	sheetGraphics,
+	sheetSurface,
+	STICKER_PAPER,
+	updateGraphic,
+	usedArtwork,
+	type GraphicDraft
+} from './graphics.js';
 import { matchInsertsToSheets, normalizePackaging } from './normalize.js';
 import { CUTOUT_PRESETS, SUPPORT_PRESETS } from './presets.js';
 import type { PackagingSheetType } from './types.js';
@@ -110,14 +123,16 @@ function selectionExists(design: DesignState, selection: Selection): boolean {
 	if (selection.kind === 'pocket-group') return pocketGroupBox(design, selection.id) !== null;
 	if (selection.kind === 'enclosure') return insertOn(data, selection.id)?.enclosure != null;
 	if (selection.kind === 'part') return data.parts.some((part) => part.id === selection.id);
+	if (selection.kind === 'graphic') return data.graphics.some((item) => item.id === selection.id);
 	if (selection.kind === 'support') {
 		return data.supports.some((support) => support.id === selection.id);
 	}
 	return false;
 }
 
-/** Only an imported opening, or a group of them, turns; a drawn opening keeps its shape. */
+/** Graphics turn, and imported openings and groups of them; a drawn opening keeps its shape. */
 function canRotate(design: DesignState, selection: Selection): boolean {
+	if (selection.kind === 'graphic') return true;
 	if (selection.kind === 'pocket-group') return pocketGroupBox(design, selection.id) !== null;
 	if (selection.kind !== 'pocket') return false;
 	const pocket = design.workspaces.packaging?.pockets.find((item) => item.id === selection.id);
@@ -127,6 +142,11 @@ function canRotate(design: DesignState, selection: Selection): boolean {
 function rotateSelection(design: DesignState, selection: Selection, degrees: number): DesignState {
 	if (selection.kind === 'pocket-group') return rotatePocketGroup(design, selection.id, degrees);
 	if (selection.kind === 'pocket') return rotatePocket(design, selection.id, degrees);
+	if (selection.kind === 'graphic') {
+		const graphic = packagingData(design).graphics.find((item) => item.id === selection.id);
+		const turned = ((graphic?.rotation ?? 0) + degrees + 360) % 360;
+		return updateGraphic(design, selection.id, { rotation: turned });
+	}
 	return design;
 }
 
@@ -135,6 +155,7 @@ function removeSelection(design: DesignState, selection: Selection): DesignState
 	if (selection.kind === 'pocket') return removePocket(design, selection.id);
 	if (selection.kind === 'support') return removeSupport(design, selection.id);
 	if (selection.kind === 'part') return removePart(design, selection.id);
+	if (selection.kind === 'graphic') return removeGraphic(design, selection.id);
 	if (selection.kind === 'enclosure') {
 		return withInsert(design, selection.id, { enclosure: null });
 	}
@@ -147,6 +168,10 @@ function removeSelection(design: DesignState, selection: Selection): DesignState
  */
 function selectionBounds(design: DesignState, selection: Selection, sheetId: string) {
 	const view = packagingSheetView(design, sheetId);
+	if (selection.kind === 'graphic') {
+		const graphic = view.graphics.find((item) => item.id === selection.id);
+		return graphic ? graphicBounds(view, graphic, sheetId) : null;
+	}
 	if (selection.kind === 'enclosure') {
 		return sheetId === selection.id ? enclosurePlanBounds(design, sheetId) : null;
 	}
@@ -198,6 +223,59 @@ const PACKAGING_SHEET_TYPES: readonly (SheetType & { readonly id: PackagingSheet
 	}
 ];
 
+/** Graphics that need no file. */
+export const GRAPHIC_PRESETS: readonly (ToolPreset & { readonly draft: GraphicDraft })[] = [
+	{
+		id: 'sticker',
+		label: 'Sticker',
+		description: 'A label on paper of its own',
+		icon: 'circle',
+		draft: {
+			name: 'Sticker',
+			source: { kind: 'text', text: 'Thank\nyou', color: '#17293b', font: 'rounded', bold: true },
+			backing: STICKER_PAPER,
+			aspect: 1
+		}
+	},
+	{
+		id: 'words',
+		label: 'Printed text',
+		description: 'A name or a message in one ink',
+		icon: 'title',
+		draft: {
+			name: 'Text',
+			source: { kind: 'text', text: 'Your brand', color: '#17293b', font: 'sans', bold: true },
+			backing: null,
+			aspect: 4
+		}
+	},
+	{
+		id: 'pattern',
+		label: 'All-over print',
+		description: 'A pattern or solid ink across the whole board',
+		icon: 'grid_4x4',
+		draft: {
+			name: 'Pattern',
+			source: { kind: 'pattern', pattern: 'dots', color: '#ffffff' },
+			backing: null,
+			aspect: 1,
+			repeat: true
+		}
+	}
+];
+
+/** A graphic added to what a sheet is for, or `null` when the sheet has nothing to put it on. */
+function placedGraphic(design: DesignState, sheetId: string, draft: GraphicDraft) {
+	const surface = sheetSurface(design, sheetId);
+	if (!surface) return null;
+	const id = crypto.randomUUID();
+	return {
+		design: addGraphic(design, surface, draft, id),
+		selection: { kind: 'graphic', id },
+		notice: `Added ${draft.name}.`
+	};
+}
+
 /** What adding a part hands back: the document showing the sheet it landed on, and the part selected. */
 const placedPart = ({ design, part }: ReturnType<typeof addPart>) => ({
 	design: { ...design, activeSheetId: part.sheetId },
@@ -235,6 +313,29 @@ export const PACKAGING_WORKSPACE: Workspace<'packaging'> = {
 			read(design, _sheetId, text) {
 				const added = addPart(design, parseTemplateFile(text), () => crypto.randomUUID());
 				return placedPart(added);
+			}
+		},
+		{
+			id: 'picture',
+			toolId: 'graphic',
+			label: 'Logo or picture',
+			description: 'Artwork from a PNG, JPEG, WebP, or SVG file',
+			icon: 'image',
+			accept: ARTWORK_TYPES.join(','),
+			readPicture(design, sheetId, artwork) {
+				const draft: GraphicDraft = {
+					name: artwork.name,
+					source: { kind: 'image', artworkId: artwork.id, ink: null },
+					backing: null,
+					aspect: artwork.width / artwork.height
+				};
+				return (
+					placedGraphic(design, sheetId, draft) ?? {
+						design,
+						selection: null,
+						notice: 'Add something to this sheet first, for the artwork to go on.'
+					}
+				);
 			}
 		}
 	],
@@ -274,16 +375,32 @@ export const PACKAGING_WORKSPACE: Workspace<'packaging'> = {
 				machine.fabricationMode === 'router'
 					? 'Templates are folded parts; switch to drag knife to add them'
 					: null
+		},
+		{
+			id: 'graphic',
+			label: 'Graphic',
+			title: 'Add a sticker, print, or artwork',
+			icon: 'image',
+			presets: GRAPHIC_PRESETS.map(({ id, label, description, icon }) => ({
+				id,
+				label,
+				description,
+				icon,
+				gesture: 'place' as const
+			})),
+			unavailable: () => null
 		}
 	],
 	place(design, presetId) {
+		const graphic = GRAPHIC_PRESETS.find((preset) => preset.id === presetId);
+		if (graphic) return placedGraphic(design, design.activeSheetId, graphic.draft);
 		const template = templateFor([], presetId);
 		return template && placedPart(addPart(design, template, () => crypto.randomUUID()));
 	},
 	normalize: normalizePackaging,
 	defaults: createDefaultPackaging,
 	setSheetType,
-	reconcile: (design) => resolveSupportHeights(matchInsertsToSheets(design)),
+	reconcile: (design) => pruneGraphics(resolveSupportHeights(matchInsertsToSheets(design))),
 	geometry: allGeometry,
 	validate,
 	assembly(design, selection, view) {
@@ -300,6 +417,8 @@ export const PACKAGING_WORKSPACE: Workspace<'packaging'> = {
 	}),
 	labels,
 	annotations: packagingAnnotations,
+	graphics: sheetGraphics,
+	artwork: usedArtwork,
 	selectionExists,
 	canRotate,
 	rotateSelection,

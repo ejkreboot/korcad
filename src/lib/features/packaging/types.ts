@@ -1,4 +1,5 @@
 import type { Template } from './templates.js';
+import type { ArtBacking, ArtSource } from '$lib/core/design/art.js';
 import type { Point } from '$lib/core/geometry/primitives.js';
 import type { EntityGroup, FoldDirection, Side, SideFlags } from '$lib/core/design/types.js';
 
@@ -189,6 +190,48 @@ export type Product = {
 	readonly ease: number;
 };
 
+/** A face of an insert's box as it is seen from outside, its front towards the viewer. */
+export type EnclosureFace = 'lid' | 'lid-inside' | 'front' | 'back' | 'left' | 'right';
+
+/**
+ * What a graphic is on: a piece of board that is cut here, or a face of the
+ * bought box, or every outer face of it at once.
+ */
+export type GraphicSurface =
+	| Exclude<RegionRef, { kind: 'stock' }>
+	| {
+			readonly kind: 'enclosure';
+			readonly insertId: string;
+			readonly face: EnclosureFace | 'all';
+	  };
+
+/**
+ * A sticker, or something printed. It is drawn in the preview and on the plan,
+ * and never cut.
+ *
+ * It is placed on the flat pattern rather than on a panel, so it carries on over
+ * a fold as print does. `x` and `y` are its middle from the middle of what it is
+ * on, which keeps it in place as that is moved and centred as it is resized.
+ */
+export type Graphic = {
+	readonly id: string;
+	readonly name: string;
+	readonly surface: GraphicSurface;
+	/** Which face of a piece of board; a bought box names its own. */
+	readonly side: 'outside' | 'inside';
+	readonly source: ArtSource;
+	/** A sticker's paper, or `null` for print. */
+	readonly backing: ArtBacking | null;
+	readonly x: number;
+	readonly y: number;
+	readonly w: number;
+	readonly h: number;
+	/** Degrees counter-clockwise. */
+	readonly rotation: number;
+	/** Laid side by side over everything it is on. */
+	readonly repeat: boolean;
+};
+
 /** A folded part made from a template, at sizes of its own. */
 export type TemplatePart = {
 	readonly id: string;
@@ -283,6 +326,8 @@ export type PackagingData = {
 	readonly parts: readonly TemplatePart[];
 	/** The templates those parts use that are not KorCad's own, kept so the file is whole. */
 	readonly templates: readonly Template[];
+	/** Stickers and print, the last on top. */
+	readonly graphics: readonly Graphic[];
 };
 
 declare module '$lib/core/design/workspace.js' {

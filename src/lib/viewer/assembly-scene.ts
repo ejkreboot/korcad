@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mapPoint, type Art } from '$lib/core/design/art.js';
 import type {
 	Assembly,
 	AssemblyGroup,
@@ -6,6 +7,7 @@ import type {
 	AssemblyPart,
 	BoardLook,
 	BoxPart,
+	DecalPart,
 	FootprintPart,
 	SheetPart
 } from '$lib/core/assembly/model.js';
@@ -98,6 +100,28 @@ export function createFluteTexture(): THREE.CanvasTexture {
 	texture.colorSpace = THREE.SRGBColorSpace;
 	return texture;
 }
+
+/**
+ * Drawn art as a texture. Art laid once has a clear edge put round it, so that it
+ * ends softly; art that repeats runs into the next of itself.
+ */
+export function createArtTexture(drawn: HTMLCanvasElement, repeat: boolean): THREE.CanvasTexture {
+	const edge = repeat ? 0 : 2;
+	const { width: w, height: h } = drawn;
+	const canvas = document.createElement('canvas');
+	canvas.width = w + edge * 2;
+	canvas.height = h + edge * 2;
+	canvas.getContext('2d')?.drawImage(drawn, edge, edge);
+	const texture = new THREE.CanvasTexture(canvas);
+	texture.colorSpace = THREE.SRGBColorSpace;
+	texture.wrapS = texture.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+	texture.repeat.set(w / canvas.width, h / canvas.height);
+	texture.offset.set(edge / canvas.width, edge / canvas.height);
+	return texture;
+}
+
+/** The texture of a piece of art, or `null` while it is being drawn. */
+export type ArtTextures = (art: Art, repeat: boolean) => THREE.Texture | null;
 
 export type BoardTextures = { readonly paper: THREE.Texture; readonly flutes: THREE.Texture };
 
@@ -251,9 +275,11 @@ function splitFaces(
 }
 
 function addEdges(mesh: THREE.Mesh, color = 0x596168, opacity = 0.32): THREE.LineSegments {
+	const line = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+	line.userData = { opacity, clear: true };
 	const edges = new THREE.LineSegments(
 		new THREE.EdgesGeometry(mesh.geometry, EDGE_THRESHOLD),
-		new THREE.LineBasicMaterial({ color, transparent: true, opacity })
+		line
 	);
 	mesh.add(edges);
 	return edges;
@@ -267,11 +293,8 @@ function boxGeometry(part: BoxPart): THREE.BufferGeometry {
 	);
 }
 
-/**
- * A board face in any plane: the outline and holes are extruded in the face's
- * own frame, centred on its thickness, then turned into place.
- */
-function sheetGeometry(part: SheetPart): THREE.BufferGeometry | null {
+/** A board's outline and the openings through it, in its own frame. */
+function boardShape(part: Pick<SheetPart, 'outline' | 'holes'>): THREE.Shape | null {
 	const [start, ...rest] = part.outline;
 	if (!start || rest.length < 2) return null;
 	const shape = new THREE.Shape();
@@ -287,6 +310,80 @@ function sheetGeometry(part: SheetPart): THREE.BufferGeometry | null {
 		path.closePath();
 		shape.holes.push(path);
 	}
+	return shape;
+}
+
+/** The matrix from a board's own frame to its group's. */
+function frameMatrix({ origin, u, v }: SheetPart['frame']): THREE.Matrix4 {
+	const axisU = new THREE.Vector3(u.x, u.y, u.z);
+	const axisV = new THREE.Vector3(v.x, v.y, v.z);
+	const normal = new THREE.Vector3().crossVectors(axisU, axisV);
+	return new THREE.Matrix4()
+		.makeBasis(axisU, axisV, normal)
+		.setPosition(origin.x, origin.y, origin.z);
+}
+
+/**
+ * Draws nothing beyond a texture's edges. Clamping alone would carry them on
+ * across the face, as streaks, once the texture is seen from far enough off for
+ * its clear edge to be averaged away.
+ */
+function endAtEdges(material: THREE.MeshStandardMaterial): void {
+	material.onBeforeCompile = (shader) => {
+		shader.fragmentShader = shader.fragmentShader.replace(
+			'#include <map_fragment>',
+			'if (any(lessThan(vMapUv, vec2(0.0))) || any(greaterThan(vMapUv, vec2(1.0)))) discard;\n#include <map_fragment>'
+		);
+	};
+	material.customProgramCacheKey = () => 'ends-at-edges';
+}
+
+/**
+ * Art on a board's face: the face's own shape, a hair off it, with the art laid
+ * over it by its map. Stickers have a slight sheen and print lies flat in the board.
+ */
+function decalMesh(part: DecalPart, texture: THREE.Texture): THREE.Mesh | null {
+	const shape = boardShape(part);
+	if (!shape) return null;
+	const geometry = new THREE.ShapeGeometry(shape, 1);
+	const position = geometry.getAttribute('position');
+	const uv = geometry.getAttribute('uv');
+	for (let i = 0; i < position.count; i++) {
+		const at = mapPoint(part.map, { x: position.getX(i), y: position.getY(i) });
+		uv.setXY(i, at.x, at.y);
+	}
+	geometry.translate(0, 0, part.offset);
+	geometry.applyMatrix4(frameMatrix(part.frame));
+	const mesh = new THREE.Mesh(
+		geometry,
+		new THREE.MeshStandardMaterial({
+			map: texture,
+			transparent: true,
+			depthWrite: false,
+			roughness: part.art.backing ? 0.5 : 0.92,
+			metalness: 0,
+			side: part.offset < 0 ? THREE.BackSide : THREE.FrontSide,
+			// A nudge toward the camera. More would bring it through a board in front of it.
+			polygonOffset: true,
+			polygonOffsetFactor: -1,
+			polygonOffsetUnits: -1
+		})
+	);
+	mesh.material.userData = { opacity: 1, clear: true, overlay: true };
+	if (!part.repeat) endAtEdges(mesh.material);
+	mesh.receiveShadow = true;
+	// Art is see-through round its edges, so what is under it has to be drawn first.
+	mesh.renderOrder = 1 + part.layer;
+	return mesh;
+}
+
+/**
+ * A board face in any plane: the outline and holes are extruded in the face's
+ * own frame, centred on its thickness, then turned into place.
+ */
+function sheetGeometry(part: SheetPart): THREE.BufferGeometry | null {
+	const shape = boardShape(part);
+	if (!shape) return null;
 	const thickness = Math.max(MIN_EXTENT, part.thickness);
 	const geometry = new THREE.ExtrudeGeometry(shape, {
 		depth: thickness,
@@ -294,13 +391,7 @@ function sheetGeometry(part: SheetPart): THREE.BufferGeometry | null {
 		curveSegments: 1
 	});
 	geometry.translate(0, 0, -thickness / 2);
-	const { origin, u, v } = part.frame;
-	const axisU = new THREE.Vector3(u.x, u.y, u.z);
-	const axisV = new THREE.Vector3(v.x, v.y, v.z);
-	const normal = new THREE.Vector3().crossVectors(axisU, axisV);
-	geometry.applyMatrix4(
-		new THREE.Matrix4().makeBasis(axisU, axisV, normal).setPosition(origin.x, origin.y, origin.z)
-	);
+	geometry.applyMatrix4(frameMatrix(part.frame));
 	return geometry;
 }
 
@@ -340,8 +431,16 @@ function addPart(
 	selected: boolean,
 	look: BoardLook,
 	folds: readonly THREE.Line3[],
-	board: ReturnType<typeof createMaterials>
+	board: ReturnType<typeof createMaterials>,
+	artOf: ArtTextures
 ): THREE.Object3D[] {
+	if (part.form === 'decal') {
+		const texture = artOf(part.art, part.repeat);
+		const mesh = texture && decalMesh(part, texture);
+		if (!mesh) return [];
+		parent.add(mesh);
+		return [mesh];
+	}
 	if (part.form === 'footprint') {
 		const mesh = footprintMesh(part, selected);
 		parent.add(mesh);
@@ -389,6 +488,7 @@ function addGroup(
 	group: AssemblyGroup,
 	look: BoardLook,
 	board: ReturnType<typeof createMaterials>,
+	artOf: ArtTextures,
 	fadingObjects: THREE.Object3D[],
 	enclosureObjects: THREE.Object3D[]
 ): THREE.Group {
@@ -399,7 +499,7 @@ function addGroup(
 		([a, b]) => new THREE.Line3(new THREE.Vector3(a.x, a.y, a.z), new THREE.Vector3(b.x, b.y, b.z))
 	);
 	for (const part of group.parts) {
-		const created = addPart(container, part, group.selected, look, folds, board);
+		const created = addPart(container, part, group.selected, look, folds, board, artOf);
 		if (group.enclosure) enclosureObjects.push(...created);
 		else if (part.fades) fadingObjects.push(...created);
 	}
@@ -411,7 +511,11 @@ function addGroup(
  * Turns an assembly description into meshes, plus a shadow-catching ground
  * plane so the model reads as sitting on a surface rather than floating.
  */
-export function buildScene(assembly: Assembly, textures: BoardTextures): BuiltScene {
+export function buildScene(
+	assembly: Assembly,
+	textures: BoardTextures,
+	artOf: ArtTextures = () => null
+): BuiltScene {
 	const root = new THREE.Group();
 	const board = createMaterials(textures);
 	const fadingObjects: THREE.Object3D[] = [];
@@ -420,7 +524,7 @@ export function buildScene(assembly: Assembly, textures: BoardTextures): BuiltSc
 
 	for (const group of assembly.groups) {
 		const look = (group.enclosure && assembly.enclosureBoard) || assembly.board;
-		const container = addGroup(root, group, look, board, fadingObjects, enclosureObjects);
+		const container = addGroup(root, group, look, board, artOf, fadingObjects, enclosureObjects);
 		if (group.draggableId) dragTargets.push(container);
 	}
 
@@ -462,9 +566,11 @@ export function applyFadeOpacity(fadingObjects: readonly THREE.Object3D[], opaci
 		object.visible = opacity > 0;
 		const own = (object as Partial<THREE.Mesh>).material;
 		for (const material of Array.isArray(own) ? own : own ? [own] : []) {
-			material.transparent = opacity < 1;
-			material.opacity = opacity;
-			material.depthWrite = opacity > 0.82;
+			// Outlines and art are partly clear to begin with, and fade from that.
+			const { opacity: full = 1, clear = false, overlay = false } = material.userData;
+			material.transparent = clear || opacity < 1;
+			material.opacity = opacity * full;
+			material.depthWrite = !overlay && opacity > 0.82;
 			material.needsUpdate = true;
 		}
 	}

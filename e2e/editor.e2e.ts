@@ -383,7 +383,7 @@ test('keeps what is designed apart from how it is made, with the selection first
 			.allTextContents();
 
 	// The panel is worked on all the time, and its surroundings now and then.
-	expect(await titles('Design')).toEqual(['Insert', 'Products', 'Box', 'Material']);
+	expect(await titles('Design')).toEqual(['Insert', 'Products', 'Box', 'Graphics', 'Material']);
 	await expect(page.getByLabel(/Panel width/)).toBeVisible();
 	await expect(page.getByLabel('Board type')).toHaveCount(0);
 	const material = page.getByRole('button', { name: 'Material', exact: true });

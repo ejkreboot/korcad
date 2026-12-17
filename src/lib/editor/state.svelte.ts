@@ -40,6 +40,7 @@ import {
 	workspaceById
 } from '$lib/features/workspaces.js';
 import { nextSheetName } from '$lib/core/design/sheets.js';
+import { createArtwork } from './artwork.svelte.js';
 import { createHistory } from './history.js';
 import type { LinkedFile, SavedFile } from './text-files.js';
 
@@ -78,6 +79,8 @@ export function createEditorState(initial: DesignState = createDefaultDesign()) 
 	// selection rather than in the document, and undo leaves them be.
 	let materialFile = $state.raw<LinkedFile<MaterialPreset> | null>(null);
 	let surfaceFile = $state.raw<LinkedFile<SurfaceGrid> | null>(null);
+	// Pictures are named by the document and kept out of it; undo leaves them be too.
+	const artwork = createArtwork();
 	const history = createHistory(initial);
 	// History lives outside the reactive graph, so its availability is mirrored
 	// here whenever a command runs.
@@ -160,6 +163,8 @@ export function createEditorState(initial: DesignState = createDefaultDesign()) 
 		get view() {
 			return view;
 		},
+		/** The pictures graphics are made from, and drawings of them. */
+		artwork,
 		get workspace() {
 			return workspace;
 		},

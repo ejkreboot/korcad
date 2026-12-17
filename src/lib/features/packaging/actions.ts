@@ -11,6 +11,7 @@ import type {
 	Product,
 	BoardTypeId,
 	Enclosure,
+	GraphicSurface,
 	Insert,
 	PackagingData,
 	Pocket,
@@ -24,6 +25,16 @@ import { openingFor, productOpening } from './products.js';
 import type { PanelChange } from './manipulation.js';
 import { pocketSheetId, sameRegion } from './hosts.js';
 import { addPart, dropParts, enclosureTemplate, reshapePart, updatePart } from './parts.js';
+import {
+	addGraphic,
+	fillSurface,
+	moveGraphicTo,
+	placeGraphic,
+	removeGraphic,
+	reorderGraphic,
+	updateGraphic,
+	type GraphicDraft
+} from './graphics.js';
 import { hostFor } from './regions.js';
 import { cutoutPoints, openingOutline } from './geometry.js';
 import {
@@ -45,7 +56,8 @@ import {
 export const DEFAULT_EASE = 1;
 
 /** The selection kinds packaging gives its entities. */
-export type PackagingSelectionKind = 'pocket' | 'pocket-group' | 'support' | 'part' | 'enclosure';
+export type PackagingSelectionKind =
+	'pocket' | 'pocket-group' | 'support' | 'part' | 'enclosure' | 'graphic';
 
 // Group membership is fixed when an opening is made.
 const mapPockets = (design: DesignState, id: string, values: Partial<Pocket>) =>
@@ -636,6 +648,40 @@ export function packagingActions(host: DocumentHost) {
 		},
 		removePart(id: string) {
 			host.update((design) => removePart(design, id));
+		},
+		get selectedGraphicId() {
+			return selectedId(host, 'graphic');
+		},
+		selectGraphic(id: string) {
+			host.select({ kind: 'graphic', id });
+		},
+		/** Adds a graphic to a surface and selects it. */
+		addGraphic(surface: GraphicSurface, draft: GraphicDraft) {
+			const id = crypto.randomUUID();
+			host.update((design) => addGraphic(design, surface, draft, id));
+			host.select({ kind: 'graphic', id });
+		},
+		updateGraphic(id: string, values: Parameters<typeof updateGraphic>[2]) {
+			host.update((design) => updateGraphic(design, id, values));
+		},
+		previewGraphic(id: string, values: Parameters<typeof updateGraphic>[2]) {
+			host.preview((design) => updateGraphic(design, id, values));
+		},
+		/** Previews a graphic with its middle at a point of a sheet, on whatever board is there. */
+		previewGraphicAt(id: string, sheetId: string, at: Point) {
+			host.preview((design) => placeGraphic(design, id, sheetId, at));
+		},
+		moveGraphicTo(id: string, surface: GraphicSurface) {
+			host.update((design) => moveGraphicTo(design, id, surface));
+		},
+		fillSurface(id: string) {
+			host.update((design) => fillSurface(design, id));
+		},
+		reorderGraphic(id: string, by: 1 | -1) {
+			host.update((design) => reorderGraphic(design, id, by));
+		},
+		removeGraphic(id: string) {
+			host.update((design) => removeGraphic(design, id));
 		},
 		/** Adds the enclosing box itself as a part to cut, and selects it. */
 		cutEnclosure(box: Enclosure) {

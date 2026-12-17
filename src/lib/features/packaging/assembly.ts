@@ -1,7 +1,9 @@
 import { point, type Point } from '$lib/core/geometry/primitives.js';
 import { pointInConvex } from '$lib/core/geometry/contour.js';
+import { joinMaps, mapPoint, outlineMap, type Affine } from '$lib/core/design/art.js';
 import {
 	assemblyBounds,
+	decalOn,
 	point3,
 	sheetShape,
 	UP,
@@ -38,6 +40,7 @@ import {
 	regionPockets,
 	type RegionFace
 } from './regions.js';
+import { graphicArt, graphicsOnRegion, type LaidGraphic } from './graphics.js';
 import { productColor, standingProducts } from './products.js';
 import type { Pocket, RegionRef, Support } from './types.js';
 import { insertForSheet, insertSupports, packagingView, type PackagingView } from './view.js';
@@ -63,13 +66,28 @@ type Surface = {
 	readonly thickness: number;
 };
 
-/** A panel's board, in its folded place, with whatever is cut through it. */
+/** Whether any of a graphic lands on an outline, by the side of the art they would both have to miss. */
+function reaches(map: Affine, outline: readonly Point[]): boolean {
+	const on = outline.map((p) => mapPoint(map, p));
+	return !(
+		on.every((p) => p.x <= 0) ||
+		on.every((p) => p.x >= 1) ||
+		on.every((p) => p.y <= 0) ||
+		on.every((p) => p.y >= 1)
+	);
+}
+
+/** What is printed on a panel or stuck to it, with the map from the panel as drawn to its sheet. */
+type Printing = { readonly laid: readonly LaidGraphic[]; readonly toSheet: Affine | null };
+
+/** A panel's board, in its folded place, with whatever is cut through it and printed on it. */
 function panelParts(
 	panel: NetPanel,
 	transform: Transform,
 	lift: number,
 	holes: readonly (readonly Point3[])[],
-	{ material, fades, thickness }: Surface
+	{ material, fades, thickness }: Surface,
+	{ laid, toSheet }: Printing
 ): AssemblyPart[] {
 	const facing = facingOf(transform);
 	const raised = (p: Point3) =>
@@ -80,9 +98,33 @@ function panelParts(
 			holes.map((hole) => hole.map(raised)),
 			thickness
 		);
-		return shape ? [{ ...shape, material, fades, facing, panel: panel.id }] : [];
+		if (!shape) return [];
+		const board: AssemblyPart = { ...shape, material, fades, facing, panel: panel.id };
+		const fromFrame = toSheet && outlineMap(shape.outline, piece);
+		if (!fromFrame || !laid.length) return [board];
+		const onSheet = joinMaps(toSheet, fromFrame);
+		const back = point3(-facing.x, -facing.y, -facing.z);
+		return [
+			board,
+			...laid.flatMap(({ graphic, map, layer }): AssemblyPart[] => {
+				const onto = joinMaps(map, onSheet);
+				if (!graphic.repeat && !reaches(onto, shape.outline)) return [];
+				const toward = graphic.side === 'inside' ? back : facing;
+				const { repeat } = graphic;
+				const decal = decalOn(shape, toward, {
+					art: graphicArt(graphic),
+					map: onto,
+					repeat,
+					layer
+				});
+				return [{ ...decal, material, fades, facing: toward, panel: panel.id }];
+			})
+		];
 	});
 }
+
+/** A flap lies on its sheet just where it is drawn. */
+const UNMOVED: Affine = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 
 type Folded = { readonly parts: AssemblyPart[]; readonly folds: FoldLine[] };
 
@@ -93,6 +135,7 @@ function foldedParts(
 	angle: ReturnType<typeof foldAngle>,
 	holesIn: (panel: NetPanel) => readonly (readonly Point3[])[],
 	surfaceOf: (panel: NetPanel) => Surface,
+	printedOn: (panel: NetPanel) => Printing,
 	rootLift = 0
 ): Folded {
 	const parts: AssemblyPart[] = [];
@@ -104,7 +147,16 @@ function foldedParts(
 		const { hinge } = panel;
 		// Folded down, a board goes to the inside of what it meets; folded up, the outside.
 		const lift = hinge ? ((panel.lift ?? 0) * angle(hinge)) / hinge.bend : rootLift;
-		parts.push(...panelParts(panel, transform, lift * surface.thickness, holesIn(panel), surface));
+		parts.push(
+			...panelParts(
+				panel,
+				transform,
+				lift * surface.thickness,
+				holesIn(panel),
+				surface,
+				printedOn(panel)
+			)
+		);
 		if (hinge) folds.push([place(transform, hinge.a), place(transform, hinge.b)]);
 	}
 	return { parts, folds };
@@ -153,6 +205,7 @@ function regionParts(
 		...view.pockets.filter((pocket) => pocketSheetId(view, pocket) === sheetId).map(openingOutline),
 		...extraHoles
 	];
+	const laid = graphicsOnRegion(view, ref);
 	const { parts, folds } = foldedParts(
 		folded.panels,
 		folded.transforms,
@@ -164,13 +217,17 @@ function regionParts(
 				: [];
 		},
 		own,
+		(panel) => {
+			const face = faces.get(panel.id);
+			return { laid, toSheet: face ? outlineMap(panel.outline, face.flat) : null };
+		},
 		// The panel's board stands on its walls; every other panel is centred on its folds.
 		ref.kind === 'panel' ? 0.5 : 0
 	);
 	if (view.fabricationMode === 'router') return { parts, folds };
 
 	for (const pocket of regionPockets(view, ref)) {
-		const made = flapsOf(view, pocket, [...faces.values()], folded, progress, flap);
+		const made = flapsOf(view, pocket, [...faces.values()], folded, progress, flap, laid);
 		parts.push(...made.parts);
 		folds.push(...made.folds);
 	}
@@ -184,7 +241,8 @@ function flapsOf(
 	faces: readonly RegionFace[],
 	{ panels, transforms }: ReturnType<typeof foldedRegion>,
 	progress: number,
-	surface: Surface
+	surface: Surface,
+	laid: readonly LaidGraphic[]
 ): Folded {
 	const middle = point(pocket.x + pocket.w / 2, pocket.y + pocket.h / 2);
 	const face = faces.find((candidate) => pointInConvex(middle, candidate.flat));
@@ -205,7 +263,9 @@ function flapsOf(
 		placed,
 		angle,
 		() => [],
-		() => surface
+		() => surface,
+		// A flap is drawn where it is cut, so what is printed there needs no carrying over.
+		() => ({ laid, toSheet: UNMOVED })
 	);
 	// The board bends along the opening's whole side, corner reliefs included.
 	const { x, y, w, h } = pocket;

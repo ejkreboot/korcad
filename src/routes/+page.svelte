@@ -11,7 +11,14 @@
 	import type { Diagnostic, SettingsPanel } from '$lib/core/design/diagnostics.js';
 	import { display } from '$lib/core/units.js';
 	import type { WorkspaceId } from '$lib/core/design/workspace.js';
-	import { DEFAULT_WORKSPACE, workspaceById } from '$lib/features/workspaces.js';
+	import { fileArtwork } from '$lib/core/export/design-file.js';
+	import { readArtworkFile } from '$lib/editor/art-drawing.js';
+	import {
+		DEFAULT_WORKSPACE,
+		documentArtwork,
+		workspaceById,
+		type WorkspaceImported
+	} from '$lib/features/workspaces.js';
 	import {
 		designFileName,
 		designFileText,
@@ -85,6 +92,8 @@
 		const probeSettings = loadProbeSettings();
 		if (probeSettings) link.setProbeSettings(probeSettings);
 		const draft = loadDraft();
+		// Pictures a lost draft named are forgotten along with it.
+		void editor.artwork.restore(draft ? documentArtwork(draft) : []);
 		if (draft) {
 			editor.setDesign(draft);
 			notice = 'Local draft restored.';
@@ -97,7 +106,7 @@
 
 	$effect(() => {
 		const saved = saveDraft(editor.design);
-		draftSaved = saved;
+		draftSaved = saved && editor.artwork.kept;
 	});
 
 	$effect(() => {
@@ -179,19 +188,29 @@
 	}
 
 	function saveDesign(): void {
-		download(designFileName(editor.design), designFileText(editor.design), 'application/json');
+		download(
+			designFileName(editor.design),
+			designFileText(editor.design, editor.artwork.pick(documentArtwork(editor.design))),
+			'application/json'
+		);
 		filedSignature = designHistorySignature(editor.design);
 		notice = 'Design file exported.';
 	}
 
 	function exportSvg(): void {
+		const art = (
+			editor.workspace.graphics?.(editor.design, editor.design.activeSheetId) ?? []
+		).flatMap((item) => {
+			const drawn = editor.artwork.of(item.art);
+			return drawn ? [{ ...item, href: drawn.url }] : [];
+		});
 		const labels = editor.workspace.labels(editor.design, editor.design.activeSheetId);
 		const annotations = tools.dimensionsShown
 			? editor.workspace.annotations?.(editor.design, editor.design.activeSheetId)
 			: undefined;
 		download(
 			`${baseName}.svg`,
-			designSvg(editor.geometry, labels, annotations, editor.design.stock),
+			designSvg(editor.geometry, labels, annotations, editor.design.stock, art),
 			'image/svg+xml'
 		);
 		notice = 'Design SVG exported.';
@@ -258,12 +277,13 @@
 		const entry = pendingImportEntry;
 		if (!file || !entry) return;
 		try {
-			const result = entry.read(
-				editor.design,
-				editor.design.activeSheetId,
-				await file.text(),
-				file.name
-			);
+			const sheetId = editor.design.activeSheetId;
+			let result: WorkspaceImported;
+			if ('readPicture' in entry) {
+				const artwork = await readArtworkFile(file);
+				await editor.artwork.add(artwork);
+				result = entry.readPicture(editor.design, sheetId, artwork);
+			} else result = entry.read(editor.design, sheetId, await file.text(), file.name);
 			editor.update(() => result.design);
 			editor.select(result.selection);
 			tools.select();
@@ -282,7 +302,10 @@
 		const file = input.files?.[0];
 		if (!file) return;
 		try {
-			editor.setDesign(readDesignFile(await file.text()));
+			const text = await file.text();
+			const design = readDesignFile(text);
+			await editor.artwork.add(...fileArtwork(text));
+			editor.setDesign(design);
 			notice = 'Design imported.';
 			error = '';
 		} catch (reason) {

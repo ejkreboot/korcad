@@ -20,6 +20,7 @@ import {
 	type SurfaceGrid,
 	type SurfaceMap
 } from '$lib/core/cam/surface.js';
+import type { Artwork } from '$lib/core/design/art.js';
 import { serializeDesign } from '$lib/core/export/design-file.js';
 import { parseDesign, readMaterialFile } from '$lib/features/document.js';
 import type { DesignState } from '$lib/core/design/types.js';
@@ -158,8 +159,9 @@ export function readDesignFile(text: string): DesignState {
 	return reconcileDocument(parseDesign(text));
 }
 
-export function designFileText(design: DesignState): string {
-	return serializeDesign(design);
+/** A design file, with the pictures the design uses in it. */
+export function designFileText(design: DesignState, artwork: readonly Artwork[] = []): string {
+	return serializeDesign(design, undefined, artwork);
 }
 
 export function slugify(value: string): string {

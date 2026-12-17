@@ -15,6 +15,8 @@
 	import { packagingActions } from '$lib/features/packaging/actions.js';
 	import type { EditorState } from '$lib/editor/state.svelte.js';
 	import EnclosurePanel from './EnclosurePanel.svelte';
+	import GraphicPanel from './GraphicPanel.svelte';
+	import GraphicsPanel from './GraphicsPanel.svelte';
 	import PartPanel from './PartPanel.svelte';
 	import ProductsPanel from './ProductsPanel.svelte';
 
@@ -30,6 +32,9 @@
 	const packaging = $derived(actions.view);
 	const units = $derived(design.stock.units);
 	const pocket = $derived(packaging.pockets.find((p) => p.id === actions.selectedPocketId));
+	const graphic = $derived(
+		packaging.graphics.find((item) => item.id === actions.selectedGraphicId)
+	);
 	const part = $derived(packaging.parts.find((p) => p.id === actions.selectedPartId));
 	const support = $derived(packaging.supports.find((r) => r.id === actions.selectedSupportId));
 	const pocketHostName = $derived(
@@ -171,7 +176,9 @@
 					: 'Glued riser box';
 </script>
 
-{#if pocketGroup}
+{#if graphic}
+	<GraphicPanel {editor} {graphic} />
+{:else if pocketGroup}
 	<section class="panel">
 		<div class="panel-head">
 			<h2>{pocketGroup.group.name}</h2>
@@ -889,6 +896,7 @@
 
 <ProductsPanel {editor} />
 {#if packaging.insertId}<EnclosurePanel {editor} />{/if}
+<GraphicsPanel {editor} />
 
 <style>
 	.host-line {

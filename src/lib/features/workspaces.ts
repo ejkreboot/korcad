@@ -1,5 +1,6 @@
 import type { Assembly } from '$lib/core/assembly/model.js';
 import type { GcodeOptions } from '$lib/core/cam/gcode.js';
+import type { Artwork, SheetArt } from '$lib/core/design/art.js';
 import type { Annotations } from '$lib/core/design/dimensions.js';
 import type { Diagnostic } from '$lib/core/design/diagnostics.js';
 import type { MaterialValues } from '$lib/core/design/material.js';
@@ -63,17 +64,25 @@ export type WorkspaceImport = {
 	readonly icon: IconName;
 	/** File types offered by the file picker, as an `accept` attribute lists them. */
 	readonly accept: string;
-	/**
-	 * The document with the file's contents added to a sheet, what to select,
-	 * and a sentence saying what came in. Throws with a message for the
-	 * operator when the file holds nothing the workspace can use.
-	 */
-	read(
-		design: DesignState,
-		sheetId: string,
-		text: string,
-		fileName: string
-	): { design: DesignState; selection: Selection | null; notice: string };
+} & (
+	| {
+			/**
+			 * The document with the file's contents added to a sheet, what to select,
+			 * and a sentence saying what came in. Throws with a message for the
+			 * operator when the file holds nothing the workspace can use.
+			 */
+			read(design: DesignState, sheetId: string, text: string, fileName: string): WorkspaceImported;
+	  }
+	| {
+			/** The same for a picture, which the editor has read and kept. */
+			readPicture(design: DesignState, sheetId: string, artwork: Artwork): WorkspaceImported;
+	  }
+);
+
+export type WorkspaceImported = {
+	readonly design: DesignState;
+	readonly selection: Selection | null;
+	readonly notice: string;
 };
 
 /**
@@ -164,6 +173,10 @@ export type Workspace<Id extends WorkspaceId = WorkspaceId> = Omit<
 	labels(design: DesignState, sheetId: string): SvgLabel[];
 	/** Measurements and reference outlines drawn over a sheet's plan, for a workspace that has them. */
 	annotations?(design: DesignState, sheetId: string): Annotations;
+	/** Art drawn on a sheet's plan and on what is made of it, which no program contains. */
+	graphics?(design: DesignState, sheetId: string): SheetArt[];
+	/** The pictures this workspace's part of the document names, which a file has to carry. */
+	artwork?(design: DesignState): readonly string[];
 	/** Whether a selection still names something in the document. */
 	selectionExists(design: DesignState, selection: Selection): boolean;
 	/** Bounds to frame a selection on a sheet, or `null` when it is not drawn there. */
@@ -228,6 +241,10 @@ export function presentWorkspaces(design: DesignState): readonly Workspace[] {
 export function reconcileDocument(design: DesignState): DesignState {
 	return presentWorkspaces(design).reduce((next, workspace) => workspace.reconcile(next), design);
 }
+
+/** The ids of every picture the document names. */
+export const documentArtwork = (design: DesignState): string[] =>
+	presentWorkspaces(design).flatMap((workspace) => workspace.artwork?.(design) ?? []);
 
 /**
  * Manufacturability of the whole document. Export of any sheet is gated on it,
